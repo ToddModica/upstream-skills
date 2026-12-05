@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-05T00:12:34+00:00",
+  "generated_at": "2026-12-05T23:28:29+00:00",
   "user_excluded": [],
   "sources": [
     {
@@ -520,7 +520,7 @@
       "name": "grilling",
       "upstream": "https://github.com/mattpocock/skills.git",
       "branch": "main",
-      "commit_sha": "72188b29f453b07d5759c56e303e1542cb1cea92",
+      "commit_sha": "f72828b1963140a33111a18bb3c4c64ebac305bc",
       "local_snapshot_sha": "2ab958093e83e0ec752e6c1c5932da465bf23e0c",
       "upstream_subpath": "skills/productivity/grilling",
       "local_relative": "grilling",
@@ -552,7 +552,7 @@
       "name": "remove-ai-marks",
       "upstream": "https://github.com/guillaumemeyer/watermarks-remover.git",
       "branch": "main",
-      "commit_sha": "5a62be6338d2812372b1da440e55c82922f97d53",
+      "commit_sha": "c88e396a49cc95633d8c88fc94552fbb31237653",
       "local_snapshot_sha": "a0dbbc8874d860a1f2ebe33498872eaf5d74ef58",
       "upstream_subpath": "skills/remove-ai-marks",
       "local_relative": null,
@@ -568,7 +568,7 @@
       "name": "diagram-design",
       "upstream": "https://github.com/cathrynlavery/diagram-design.git",
       "branch": "main",
-      "commit_sha": "8a6398c954b61fd98e0a7cfbd4f384ec10e1b7d6",
+      "commit_sha": "d493a68c765801dc4dd656f023d30534df41f51a",
       "local_snapshot_sha": null,
       "upstream_subpath": ".",
       "local_relative": null,
