@@ -163,8 +163,12 @@ def main() -> None:
     installed_ponytail_skills = {
         path.parent.name for path in (ponytail_root / "skills").glob("*/SKILL.md")
     }
-    if installed_ponytail_skills != REQUIRED_SKILLS["ponytail"]:
-        fail("ponytail: bundled Skill set does not match the required set")
+    expected = REQUIRED_SKILLS["ponytail"].copy()
+    if tuple(map(int, ponytail["version"].split(".")[:2])) >= (5, 4):
+        expected.add("ponytail-task-to-pr")
+    if installed_ponytail_skills != expected:
+        fail(f"ponytail: missing {sorted(expected - installed_ponytail_skills)}, "
+             f"unexpected {sorted(installed_ponytail_skills - expected)}")
     for item in sources["sources"]:
         if item.get("commit_sha") and not SHA.match(str(item["commit_sha"])):
             fail(f"{item['name']}: invalid commit SHA")

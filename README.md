@@ -108,7 +108,9 @@ codex plugin add writing-toolkit@research-toolkit-marketplace
 
 ### ponytail
 
-完整保留上游插件的 Skills、Hooks、资源、测试和版本：`ponytail`、`ponytail-review`、`ponytail-audit`、`ponytail-debt`、`ponytail-gain`、`ponytail-help`。
+完整保留上游插件的 Skills、Hooks、资源、测试和版本。基础技能包括 `ponytail`、`ponytail-review`、`ponytail-audit`、`ponytail-debt`、`ponytail-gain` 和 `ponytail-help`。
+
+从 5.4.0 起，`/ponytail-task-to-pr` 可按用户明确指令创建分支、推送代码、提交 PR 并处理评审意见。同步时按锁定版本核对技能清单，发现缺项或额外目录会列出名称并停止发布。
 
 ### no-negative-echo
 
