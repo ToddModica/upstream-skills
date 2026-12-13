@@ -16,6 +16,8 @@ In a blind test, judges preferred Humanizer's rewrite over the original AI text 
 
 Humanizer edits for human readers. It does not try to get past AI detectors, and detectors still flag most of its output.
 
+We write and maintain Humanizer for English text only. Its patterns, watch lists, and examples cover English prose.
+
 ## The five strongest tells
 
 These are the most common signs of AI writing, and Humanizer rewrites any of them on sight:
@@ -46,6 +48,22 @@ The plugin requires Claude Code 2.1.142 or newer; on older versions, run `npx sk
 ```bash
 npx skills add blader/humanizer --global --agent codex
 ```
+
+### Install as an agent plugin
+
+```bash
+codex plugin marketplace add blader/humanizer
+codex plugin add humanizer@humanizer
+```
+
+### GitHub CLI
+
+```bash
+gh skill preview blader/humanizer humanizer
+gh skill install blader/humanizer humanizer
+```
+
+This installs Humanizer in the current project. Add `--scope user` to use it across projects.
 
 ### pi
 
@@ -138,7 +156,7 @@ Humanizer numbers the patterns from strongest and most common to weakest. It edi
 |---|---------|--------|-------|
 | 6 | **Forced triads** | "innovation, inspiration, and insights"; three examples plus a lesson | Use the number of items the meaning needs |
 | 7 | **Repeated sentence openings** | "She noted... She noted... She filed..." | Merge the sentences or change the subject |
-| 8 | **Dashes as the universal connector** (*weak alone*) | "institutions—not the people—yet this continues—" | Use periods, commas, colons, or parentheses; match a sample that uses dashes |
+| 8 | **Dashes as the universal connector** (*weak alone*) | "institutions—not the people—yet this continues—" | Use periods, commas, colons, or parentheses; keep en dashes in numeric ranges; match a sample that uses dashes |
 | 9 | **Stacked qualifiers** (*weak alone*) | "could potentially possibly be argued" | Keep only qualifiers the source supports |
 | 10 | **Hyphenated pairs everywhere** (*weak alone*) | "the report is high-quality" | Keep the hyphen before the noun or where the dictionary always uses one |
 | 11 | **Passive voice and missing subjects** (*weak alone*) | "No configuration file needed" | Name the actor when that makes the action clearer |
