@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-16T08:09:55+00:00",
+  "generated_at": "2026-12-16T23:35:25+00:00",
   "user_excluded": [],
   "sources": [
     {
@@ -344,7 +344,7 @@
       "name": "patent-disclosure-skill",
       "upstream": "https://github.com/handsomestWei/patent-disclosure-skill.git",
       "branch": "main",
-      "commit_sha": "ee5e778c0d08217e70ed3fdbebb61f7e73c7c203",
+      "commit_sha": "48c739066bcf62954881de8c79876c47a46299c4",
       "local_snapshot_sha": "67e0cd0718dc6b0cd839719d04f73a79e3601624",
       "upstream_subpath": null,
       "local_relative": "patent-disclosure-skill",
@@ -376,7 +376,7 @@
       "name": "ppt-master",
       "upstream": "https://github.com/hugohe3/ppt-master.git",
       "branch": "main",
-      "commit_sha": "a8b61392b25a3478748f7ea44f9452bf5bd67ee8",
+      "commit_sha": "5d146fca59fa812de134feaf4e3d8c60a4b9c0f1",
       "local_snapshot_sha": "0d3904a4ef72b8732d3d6ee23d500c21d2969425",
       "upstream_subpath": "skills/ppt-master",
       "local_relative": "ppt-master",
