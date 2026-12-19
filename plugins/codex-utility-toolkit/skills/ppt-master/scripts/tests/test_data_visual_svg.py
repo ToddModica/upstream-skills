@@ -79,6 +79,56 @@ def _native(fragment):
 
 
 class DataVisualTests(unittest.TestCase):
+    def test_compact_describe_factors_shared_fields_and_renders_examples(self):
+        for kinds in [("stacked_bar_chart",), ("stacked_bar_chart", "grouped_bar_chart"), CHARTS + TABLES]:
+            code, out, err = _cli("describe", *kinds, "--compact")
+            self.assertEqual(code, 0, err)
+            self.assertEqual(len(out.splitlines()), 1)
+            result = json.loads(out)
+            self.assertEqual(list(result["types"]), list(kinds))
+            common = result["shared"]["fields"]
+            self.assertIn("frame", common)
+            for kind, info in result["types"].items():
+                self.assertFalse(common.keys() & info["fields"].keys())
+                schema = json.loads(_cli("describe", kind)[1])
+                self.assertEqual({**common, **info["fields"], "type": {"const": kind}}, schema["properties"])
+                self.assertEqual(info["example"]["type"], kind)
+                render(info["example"])
+
+    def test_unit_error_explains_literal_suffix(self):
+        for unit in (" km", "t ", " % "):
+            with self.assertRaisesRegex(ValueError, 'unit.*leading/trailing spaces.*"km".*"t".*"%"'):
+                render(dict(_spec(), unit=unit))
+        with self.assertRaisesRegex(ValueError, "categories"):
+            render(dict(_spec(), categories=[" A", "B", "C", "D"]))
+
+    def test_segment_labels_share_precision_visibility_and_contrast(self):
+        for orientation in ("vertical", "horizontal"):
+            spec = dict(_spec("stacked_bar_chart"), unit="km", orientation=orientation, show_totals=True,
+                        categories=["Q1", "Q2"], series=[dict(name="A", values=[0.1, 20]),
+                                                       dict(name="B", values=[5, 8])])
+            self.assertEqual(render(spec), render(dict(spec, segment_labels=False)))
+            spec["segment_labels"] = True
+            svg = render(spec)
+            self.assertEqual(render(spec), svg)
+            bars = ET.fromstring(svg).find(".//g[@id='net-sales-bars']")
+            labels = {t.text: t.get("fill") for t in bars.findall("text")}
+            self.assertNotIn("0.1km", labels)
+            self.assertIn("Σ 5.1km", labels)
+            self.assertEqual(labels["20.0km"], "#FFFFFF")
+            self.assertEqual(labels["5.0km"], "#080D12")
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "chart.svg"
+                path.write_text(PAPER + svg + "</svg>", encoding="utf-8")
+                self.assertEqual(_cli("verify", str(path))[0], 0)
+                extra = '<rect x="0" y="0" width="10" height="10"/>'
+                group = ET.fromstring(svg)
+                group.find(".//g[@id='net-sales-bars']").append(ET.fromstring(extra))
+                path.write_text(PAPER + ET.tostring(group, encoding="unicode") + "</svg>", encoding="utf-8")
+                code, out, err = _cli("verify", str(path), "--json")
+                self.assertEqual(code, 1, err)
+                self.assertRegex(out, "extra rect.*-legend.*-grid")
+
     def test_verify_project_reprojects_every_measured_chart_and_ignores_tables(self):
         with tempfile.TemporaryDirectory() as tmp:
             pages = Path(tmp) / "svg_output"
@@ -373,6 +423,32 @@ class DataVisualTests(unittest.TestCase):
                     self.assertAlmostEqual(float(a.get("x")), zero, delta=0.02)
                     self.assertAlmostEqual(float(b.get("x")) + float(b.get("width")), zero, delta=0.02)
                     self.assertLess(float(a.get("y")), float(b.get("y")))
+
+    def test_horizontal_value_title_clears_ticks_with_and_without_legend(self):
+        size = 18
+        for kind in ("horizontal_bar_chart", "grouped_bar_chart", "stacked_bar_chart"):
+            with self.subTest(kind=kind):
+                spec = dict(_spec(kind), font_size=size, unit="万")
+                if kind == "horizontal_bar_chart":
+                    spec["series"][0]["values"] = [18, 45, 68, 100]
+                else:
+                    spec["orientation"] = "horizontal"
+                untitled = _payload(ET.fromstring(render(spec)))["plot_area"]
+                group = ET.fromstring(render(dict(spec, value_title="Sales")))
+                data = _payload(group)
+                self.assertEqual(data["axis_titles"], {"value": "Sales"})
+                labels = group.findall(".//*[@id='net-sales-value-axis']/text")
+                title, = (t for t in labels if t.text == "Sales")
+                lowest_tick = max(float(t.get("y")) for t in labels if t.text.endswith("万"))
+                self.assertGreater(float(title.get("y")) - 0.85 * size, lowest_tick + 0.35 * size)
+                self.assertEqual(float(title.get("x")), FRAME["x"] + FRAME["width"] / 2)
+                self.assertEqual(title.get("text-anchor"), "middle")
+                self.assertEqual(title.get("font-weight"), "bold")
+                self.assertEqual(title.get("fill"), data["style"]["colors"][0])
+                area = data["plot_area"]
+                self.assertEqual(area["y"], untitled["y"])
+                bottom = FRAME["y"] + FRAME["height"] - area["y"] - area["height"]
+                self.assertAlmostEqual(bottom, 4.05 * size, delta=0.01)
 
     def test_horizontal_group_and_signed_stacks(self):
         for kind in ("grouped_bar_chart", "stacked_bar_chart"):
