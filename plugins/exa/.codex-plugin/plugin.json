@@ -7,7 +7,7 @@
     "url": "https://github.com/ToddModica"
   },
   "repository": "https://github.com/ToddModica/codex-upstream-skills-marketplace",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.1",
   "interface": {
     "displayName": "Exa",
     "shortDescription": "Web search and page retrieval through Exa MCP.",

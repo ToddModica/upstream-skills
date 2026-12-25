@@ -4,7 +4,7 @@
 
 ## 许可证边界
 
-仓库根目录的 MIT License 只适用于本仓库新增的包装脚本、清单、校验器和文档，不会改变第三方内容的许可证。
+[MIT + No Capture License（MITNC-1.1）](LICENSE) 仅适用于本仓库原创的包装脚本、清单、校验器和文档。第三方内容沿用各自的许可证。
 
 特别注意：Academic Research Skills 与其 Codex 版本使用 **CC-BY-NC-4.0**，要求署名并限制商业使用。其他已打包来源使用 MIT 或 Apache-2.0。完整归属见 `THIRD_PARTY_NOTICES.md`，每个 Skill 的锁定许可证位置见 `sources.json`。
 

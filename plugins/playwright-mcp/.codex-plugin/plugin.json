@@ -7,7 +7,7 @@
     "url": "https://github.com/ToddModica"
   },
   "repository": "https://github.com/ToddModica/upstream-skills",
-  "license": "MIT",
+  "license": "LicenseRef-MITNC-1.1",
   "interface": {
     "displayName": "Playwright Browser",
     "shortDescription": "Drive a real browser with Microsoft Playwright MCP.",
