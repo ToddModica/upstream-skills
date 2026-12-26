@@ -376,7 +376,8 @@ the install command and exits `2` when they are missing.
 
 ```bash
 pip install rapidocr onnxruntime
-python3 scripts/image_ocr.py scan <project_path> images/source-pages/01.png [...] --canvas 1280x720
+python3 scripts/image_ocr.py scan <project_path> images/source-pages/01.png [...] --canvas 1280x720 [--no-ink-metrics]
+python3 scripts/image_ocr.py calibrate <project_path> --page 01 [--font "Microsoft YaHei, Arial"]
 python3 scripts/image_ocr.py merge-base <project_path> --page 01 --inpainted images/01_inpainted.png \
   --out images/01_base.png [--pad 6]
 python3 scripts/image_ocr.py text-layer <project_path> --page 01 --base images/01_base.png \
@@ -398,7 +399,8 @@ separate blocks.
 | `id` | Stable `tNN` id in reading order; becomes the SVG group id |
 | `lines[]` | One entry per OCR line: `text`, `score`, `x`, `y`, `w`, `h` (canvas px). `text-layer` places exactly these line strings |
 | `text` | The joined lines, for reading only; editing it changes nothing |
-| `font_size` | 0.97 × median of line width ÷ advance units (CJK 1.0 em, capitals 0.68, other letters and digits 0.54, punctuation 0.36) over lines of at least four units, else line height ÷ 1.4 |
+| `font_size` | Ink-height estimate (`image_text_metrics.py`, local Otsu foreground separation + script glyph-ratio scaling + `text_measure` width check + same-tier peer clustering, rounded to 0.5 px), falling back to the legacy box/advance heuristic (`--no-ink-metrics` or low-confidence backgrounds). Manual edits are preserved via `font_size_source` / `auto_font_size` |
+| `font_size_source` / `font_size_confidence` | Optional provenance (`"ink"`, `"fallback"`, or `"manual"`) and Otsu separation confidence (`0.0–1.0`); `calibrate` refreshes automatic estimates from reviewed OCR boxes without needing `rapidocr` |
 | `color` | Mean ink color of the first line (pixels farther than 60% of the maximum distance from the line box's border median) |
 | `skip` | Absent by default; set `true` for text that belongs to an image (photo signage, product print, logo lettering) |
 
