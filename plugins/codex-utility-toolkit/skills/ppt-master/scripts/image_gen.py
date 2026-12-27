@@ -68,6 +68,7 @@ ENV_PATH = resolve_env_path()
 IMAGE_ENV_PREFIXES = (
     "IMAGE_",
     "GEMINI_",
+    "GOOGLE_APPLICATION_CREDENTIALS",
     "OPENAI_",
     "MINIMAX_",
     "STABILITY_",
@@ -103,7 +104,7 @@ BACKEND_REGISTRY = {
         "label": "Google Gemini",
         "default_model": "gemini-nano-banana-3",
         "default_image_size": "1K",
-        "key_hint": "GEMINI_API_KEY",
+        "key_hint": "GEMINI_API_KEY or GEMINI_USE_VERTEXAI=true (ADC / GEMINI_VERTEX_API_KEY)",
         "aliases": ["google"],
     },
     "openai": {
@@ -352,8 +353,13 @@ def _print_backend_resolution() -> None:
 
 
 def _print_backend_list(override: str | None = None) -> None:
-    """Print supported backends grouped by support tier."""
-    print("Supported image backends:\n")
+    """Print resolved Path A status first, then supported backends grouped by tier."""
+    if override:
+        print(f"Resolved backend: {override}")
+        print("Configuration source: --backend")
+    else:
+        _print_backend_resolution()
+    print("\nSupported image backends:\n")
     tiers = ("core", "extended", "experimental")
     for tier in tiers:
         print(f"{tier.upper()}:")
@@ -376,11 +382,6 @@ def _print_backend_list(override: str | None = None) -> None:
             )
         print()
     print("Recommendation: prefer CORE backends for everyday PPT generation.")
-    if override:
-        print(f"Resolved backend: {override}")
-        print("Configuration source: --backend")
-    else:
-        _print_backend_resolution()
 
 
 def _backend_arg(value: str) -> str:

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-26T21:05:40+00:00",
+  "generated_at": "2026-12-27T21:35:45+00:00",
   "user_excluded": [],
   "sources": [
     {
@@ -376,7 +376,7 @@
       "name": "ppt-master",
       "upstream": "https://github.com/hugohe3/ppt-master.git",
       "branch": "main",
-      "commit_sha": "e44dbfeac1427b75bd2500606ea51ae14e855d24",
+      "commit_sha": "cd1a7004be45eed9692b63d554f09d381dd6d8eb",
       "local_snapshot_sha": "0d3904a4ef72b8732d3d6ee23d500c21d2969425",
       "upstream_subpath": "skills/ppt-master",
       "local_relative": "ppt-master",
@@ -520,7 +520,7 @@
       "name": "grilling",
       "upstream": "https://github.com/mattpocock/skills.git",
       "branch": "main",
-      "commit_sha": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
+      "commit_sha": "a4351dd7ce7ab86cc94a183efb05abaccbae2470",
       "local_snapshot_sha": "2ab958093e83e0ec752e6c1c5932da465bf23e0c",
       "upstream_subpath": "skills/productivity/grilling",
       "local_relative": "grilling",
@@ -552,7 +552,7 @@
       "name": "remove-ai-marks",
       "upstream": "https://github.com/guillaumemeyer/watermarks-remover.git",
       "branch": "main",
-      "commit_sha": "1f8e0f807369e5a988a92ebc3aa5f0b21cfb083a",
+      "commit_sha": "3f8e3e6148dd24a543c9b855c75df88cb3c82b9b",
       "local_snapshot_sha": "a0dbbc8874d860a1f2ebe33498872eaf5d74ef58",
       "upstream_subpath": "skills/remove-ai-marks",
       "local_relative": null,
