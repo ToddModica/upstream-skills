@@ -29,6 +29,7 @@ from slide_roster import discover_slide_svgs
 from svg_to_pptx.animation_config import resolve_animation_config_source
 from svg_to_pptx.pptx_package.export_artifacts import DRAFT, REPORT
 from svg_to_pptx.pptx_package.playback_options import add_playback_arguments
+from pptx_to_svg.preset_shorthand import CONNECT_SHORTHAND_ATTR
 from svg_xml import BOOLEAN_ATTR, COMPONENT_ATTR, DIAGRAM_ATTR, MERMAID_ATTR, VISUAL_SPEC_ATTR
 
 from .commands import script_command
@@ -40,6 +41,7 @@ _EXPANDERS = {
     COMPONENT_ATTR: "svg_components",
     BOOLEAN_ATTR: "shape_boolean_svg",
     "data-pptx-preset": "preset_shape_svg",
+    CONNECT_SHORTHAND_ATTR: "preset_shape_svg",
     MERMAID_ATTR: "mermaid_to_svg",
     DIAGRAM_ATTR: "diagram_fragment_svg",
     VISUAL_SPEC_ATTR: "data_visual_svg",
@@ -125,7 +127,7 @@ def _scan_slides(slides: list[Path], *, skip_expand: bool) -> tuple[list[str], d
                 effects.add(name)
         for name in effects:
             pages[name].append(page)
-    scripts = [script for marker, script in expanders.items() if marker in found]
+    scripts = list(dict.fromkeys(script for marker, script in expanders.items() if marker in found))
     return scripts, {name: ids for name, ids in pages.items() if ids}
 
 
@@ -348,6 +350,10 @@ def _json_receipt(summary: dict) -> str:
             framing.pop("repeated_panel_pages", None)
             mark_truncated()
     # Observations must never displace a diagnostic or a delivery field.
+    native_obj = summary.get("native_objects")
+    if over_budget() and isinstance(native_obj, dict) and native_obj.get("advisory"):
+        native_obj.pop("advisory", None)
+        mark_truncated()
     if over_budget() and "framing" in checker:
         checker.pop("framing")
         mark_truncated()
@@ -400,6 +406,7 @@ def _json_receipt(summary: dict) -> str:
     if over_budget():
         checker.pop("carriers", None)
         checker.pop("framing", None)
+        summary.pop("native_objects", None)
         if summary.get("error"):
             summary["error"] = _truncate_text(summary["error"], 64)
         output = encode()
@@ -475,8 +482,8 @@ def _check(project: Path, summary: dict, mode_flags: tuple[str, ...]) -> None:
         raise RuntimeError(" | ".join(errors) or f"Check failed. See {path}")
 
 
-def _postflight(project: Path) -> tuple[dict, int | None]:
-    """Retain the exporter's compact warnings and actual embedded notes count."""
+def _postflight(project: Path) -> tuple[dict, int | None, dict[str, int]]:
+    """Retain the exporter's compact warnings, embedded notes count, and native object totals."""
     report = json.loads((project / REPORT).read_text(encoding="utf-8"))
     warnings = report["warning_summaries"]
     package = report["package"]
@@ -486,12 +493,16 @@ def _postflight(project: Path) -> tuple[dict, int | None]:
         if isinstance(embedded_notes, int) and not isinstance(embedded_notes, bool)
         else None
     )
+    exported_native = {
+        key: int(package.get(key) or 0)
+        for key in ("charts", "tables", "workbooks")
+    }
     return {
         "status": report["status"], "quality_gate": report["checks"]["quality_gate"],
         "slides": package["slides"],
         "warning_categories": [warning.partition("=")[0] for warning in warnings],
         "warnings": warnings,
-    }, notes_count
+    }, notes_count, exported_native
 
 
 def _preview(draft: Path, skip: bool, summary: dict) -> list[str]:
@@ -660,7 +671,42 @@ def _verify(args: argparse.Namespace) -> dict:
         if not draft.is_file():
             raise RuntimeError(f"Missing draft {draft}")
         summary["draft_pptx"] = str(draft)
-        summary["postflight"], embedded_notes = _postflight(project)
+        summary["postflight"], embedded_notes, exported_native = _postflight(project)
+        carriers = (summary.get("checker") or {}).get("carriers") or {}
+        decl_charts = int(carriers.get("chart") or 0)
+        decl_tables = int(carriers.get("table") or 0)
+        from visualization_layout.verify_charts import scan_unannotated_visuals
+
+        unannotated = scan_unannotated_visuals(slides)
+        unann_items = [
+            f"{row['page']}#{row['key']} (chart)" for row in unannotated["charts"]
+        ] + [
+            f"{row['page']}#{row['key']} (table)" for row in unannotated["tables"]
+        ]
+        if decl_charts or decl_tables or exported_native["charts"] or exported_native["tables"] or unann_items:
+            native_receipt: dict = {
+                "declared": {"charts": decl_charts, "tables": decl_tables},
+                "activated": bool(args.native_charts_and_tables),
+                "exported": exported_native,
+            }
+            advisories: list[str] = []
+            if (decl_charts or decl_tables) and not args.native_charts_and_tables:
+                advisories.append(
+                    f"SVG declares {decl_charts} chart(s) and {decl_tables} table(s), exported as shapes "
+                    "because --native-charts-and-tables was omitted; rerun with --native-charts-and-tables "
+                    "if editable Excel charts/tables are intended."
+                )
+            if unann_items:
+                native_receipt["unannotated"] = unann_items[:6]
+                sample = ", ".join(unann_items[:4])
+                extra = f" (+{len(unann_items) - 4} more)" if len(unann_items) > 4 else ""
+                advisories.append(
+                    f"hand-drawn data visual(s) without native payload: {sample}{extra}; "
+                    "consider data_visual_svg.py for natively editable Excel/PowerPoint objects."
+                )
+            if advisories:
+                native_receipt["advisory"] = " | ".join(advisories)
+            summary["native_objects"] = native_receipt
         if embedded_notes is not None:
             if summary["notes"]["status"] == "split":
                 summary["notes"]["pages"] = embedded_notes
@@ -705,6 +751,17 @@ def run(args: argparse.Namespace) -> int:
                           f"slides={value['slides']} warning_categories={len(value['warning_categories'])}")
                     if value["warnings"]:
                         print("[POSTFLIGHT][WARNING] " + " | ".join(value["warnings"]))
+                    continue
+                if key == "native_objects":
+                    decl, exp = value["declared"], value["exported"]
+                    line = (
+                        f"[NATIVE] declared={decl['charts']}c/{decl['tables']}t "
+                        f"activated={'yes' if value['activated'] else 'no'} "
+                        f"exported={exp['charts']}c/{exp['tables']}t/{exp['workbooks']}w"
+                    )
+                    if value.get("advisory"):
+                        line += f" — {value['advisory']}"
+                    print(line)
                     continue
                 if isinstance(value, (dict, list)):
                     value = json.dumps(value, ensure_ascii=False)

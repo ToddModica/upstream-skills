@@ -1576,3 +1576,157 @@ class ExpansionTests(unittest.TestCase):
         bad_cat = dict(_spec(), categories=["Line 1\nLine 2", "B", "C", "D"])
         with self.assertRaisesRegex(ValueError, "single-line string"):
             render(bad_cat)
+
+    def test_verify_reports_unannotated_hand_drawn_svg_charts_without_false_alarms(self):
+        from visualization_layout.verify_charts import summary as verify_summary, verify_charts
+
+        self.first.write_text(
+            PAPER
+            + '<g id="experiment-chart" data-pptx-bounds="64 174 840 462">'
+            + '<rect x="64" y="174" width="840" height="462" fill="#FFFFFF"/>'
+            + '<text x="372" y="578">0</text><text x="606" y="578">50</text><text x="840" y="578">100</text>'
+            + '<rect x="372" y="240" width="393" height="14" fill="#A5ADF8"/><text x="775" y="253">84%</text>'
+            + '<rect x="372" y="260" width="370" height="14" fill="#4E52C8"/><text x="752" y="273">79%</text>'
+            + '<rect x="372" y="280" width="318" height="14" fill="#FF9E7A"/><text x="700" y="293">68%</text>'
+            + '</g>'
+            + '<g id="summary-table" data-pptx-bounds="64 60 400 80">'
+            + '<text x="80" y="90">10</text><text x="160" y="90">20</text><text x="240" y="90">30</text>'
+            + '<rect x="80" y="100" width="40" height="12"/><rect x="160" y="100" width="40" height="12"/>'
+            + '<rect x="240" y="100" width="40" height="12"/></g></svg>',
+            encoding="utf-8",
+        )
+        report = verify_charts(self.first, 0.5)
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["checked"], 0)
+        self.assertEqual(report["unverified_svg_charts"], [{"page": "01.svg", "key": "experiment-chart", "marks": 3}])
+        text = verify_summary(report)
+        self.assertIn("experiment-chart: unannotated SVG chart (3 marks", text)
+        self.assertNotIn("summary-table", text)
+
+    def test_cartesian_narrative_annotations_align_to_data_coords_and_export_natively(self):
+        from svg_position_calculator import ChartArea, CoordinateSystem
+        from svg_to_pptx.drawingml.converter import convert_svg_to_slide_shapes
+        from visualization_layout.verify_charts import verify_charts
+
+        spec = dict(
+            key="qec-trend",
+            type="column_chart",
+            frame=dict(x=80, y=120, width=760, height=440),
+            categories=["2024", "2025", "2026", "2027"],
+            unit="%",
+            series=[dict(name="Readiness", values=[42, 58, 74, 86])],
+            highlight_bands=[dict(start=70, end=90, label="Target Zone", color="#2E7D32", opacity=0.14)],
+            reference_lines=[dict(value=75, label="75% Goal", color="#C0392B", dashed=True)],
+            callouts=[dict(category="2026", value=74, label="Breakout Year", color="#1D4ED8")],
+        )
+        self.first.write_text(PAPER + _stub(spec) + "</svg>", encoding="utf-8")
+        code, _, error = _cli("expand", str(self.first))
+        self.assertEqual((code, error), (0, ""))
+
+        # Native chart geometry verifier ignores -annotations chrome and confirms 0 drift on bars.
+        report = verify_charts(self.first, 0.5)
+        self.assertTrue(report["ok"], report)
+        self.assertEqual(report["checked"], 1)
+
+        # Verify data-coordinate accuracy <= 0.5 px for reference line and callout anchor.
+        root = ET.parse(self.first).getroot()
+        marker = root.find(".//{*}g[@id='qec-trend']")
+        ann = marker.find(".//{*}g[@id='qec-trend-annotations']")
+        self.assertIsNotNone(ann)
+        payload = json.loads(marker.findtext("{*}metadata"))
+        pa = payload["plot_area"]
+        coord = CoordinateSystem(chart_area=ChartArea(pa["x"], pa["y"], pa["x"] + pa["width"], pa["y"] + pa["height"]))
+        y_limits = (payload["axes"]["value"]["minimum"], payload["axes"]["value"]["maximum"])
+        expected_ref_y = coord.data_to_svg_y(75.0, y_limits)
+        lines = ann.findall("{*}line")
+        ref_line = next(el for el in lines if el.get("stroke-dasharray") == "6 4")
+        self.assertLessEqual(abs(float(ref_line.get("y1")) - expected_ref_y), 0.5)
+        expected_callout_y = coord.data_to_svg_y(74.0, y_limits)
+        dot = ann.find("{*}circle")
+        self.assertLessEqual(abs(float(dot.get("cy")) - expected_callout_y), 0.5)
+
+        # Verify native export keeps BOTH <p:graphicFrame> chart AND editable DrawingML annotations!
+        xml, *_ = convert_svg_to_slide_shapes(self.first, resource_root=self.project, native_objects=True)
+        self.assertIn("<p:graphicFrame>", xml)
+        self.assertIn("75% Goal", xml)
+        self.assertIn("Target Zone", xml)
+        self.assertIn("Breakout Year", xml)
+
+        # Also verify svg_quality_checker accepts annotated native charts cleanly.
+        from svg_quality.checker import SVGQualityChecker
+        qc = SVGQualityChecker().check_file(str(self.first))
+        self.assertEqual(qc["errors"], [])
+        self.assertFalse(
+            [w for w in qc["warnings"] if "not projected" in w or "annotation" in w.lower()],
+            qc["warnings"],
+        )
+
+        # Also test dual-axis secondary_y reference line and scatter x/y annotations.
+        dual_spec = dict(
+            key="dual-ann",
+            type="dual_axis_line_chart",
+            frame=dict(x=80, y=100, width=760, height=440),
+            categories=["Q1", "Q2", "Q3", "Q4"],
+            unit="M",
+            secondary_unit="%",
+            series=[
+                dict(name="Revenue", values=[12, 18, 25, 31]),
+                dict(name="Margin", values=[14, 17, 21, 24]),
+            ],
+            reference_lines=[dict(value=20, axis="secondary_y", label="20% Margin Floor")],
+        )
+        second = self.output / "02.svg"
+        second.write_text(PAPER + _stub(dual_spec) + "</svg>", encoding="utf-8")
+        code2, _, error2 = _cli("expand", str(second))
+        self.assertEqual((code2, error2), (0, ""))
+        xml2, *_ = convert_svg_to_slide_shapes(second, resource_root=self.project, native_objects=True)
+        self.assertIn("<p:graphicFrame>", xml2)
+        self.assertIn("20% Margin Floor", xml2)
+
+        scatter_spec = dict(
+            key="scatter-ann",
+            type="scatter_chart",
+            frame=dict(x=80, y=100, width=760, height=440),
+            x_unit="ms",
+            unit="%",
+            series=[dict(name="Models", x=[10, 22, 38], y=[82, 91, 95])],
+            highlight_bands=[dict(start=15, end=30, axis="x", label="Sweet Spot")],
+            callouts=[dict(x=22, value=91, label="Best Balance")],
+        )
+        third = self.output / "03.svg"
+        third.write_text(PAPER + _stub(scatter_spec) + "</svg>", encoding="utf-8")
+        code3, _, error3 = _cli("expand", str(third))
+        self.assertEqual((code3, error3), (0, ""))
+        xml3, *_ = convert_svg_to_slide_shapes(third, resource_root=self.project, native_objects=True)
+        self.assertIn("<p:graphicFrame>", xml3)
+        self.assertIn("Sweet Spot", xml3)
+        self.assertIn("Best Balance", xml3)
+
+    def test_scan_unannotated_visuals_catches_structural_bars_and_tables_without_id_keywords(self):
+        from visualization_layout.verify_charts import scan_unannotated_visuals
+
+        svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" data-pptx-page-role="content">'
+            '<g id="p04-mix" data-pptx-bounds="64 520 848 110">'
+            '<rect x="64" y="550" width="340" height="40" fill="#2E4A3A"/>'
+            '<rect x="404" y="550" width="212" height="40" fill="#A84C2B"/>'
+            '<rect x="616" y="550" width="169" height="40" fill="#B98A3E"/>'
+            '<rect x="785" y="550" width="127" height="40" fill="#A9B8A2"/>'
+            '<text x="200" y="575">40%</text><text x="500" y="575">25%</text>'
+            '<text x="700" y="575">20%</text><text x="840" y="575">15%</text>'
+            '</g>'
+            '<g id="grid-records" data-pptx-bounds="64 120 1100 320">'
+            '<line x1="64" y1="160" x2="1164" y2="160" stroke="#CCC"/>'
+            '<line x1="64" y1="220" x2="1164" y2="220" stroke="#CCC"/>'
+            '<line x1="64" y1="280" x2="1164" y2="280" stroke="#CCC"/>'
+            '<line x1="64" y1="340" x2="1164" y2="340" stroke="#CCC"/>'
+            + "".join(
+                f'<text x="{80 + col * 240}" y="{148 + row * 60}">R{row}C{col}</text>'
+                for row in range(4) for col in range(4)
+            )
+            + '</g></svg>'
+        )
+        self.first.write_text(svg, encoding="utf-8")
+        found = scan_unannotated_visuals([self.first])
+        self.assertEqual([c["key"] for c in found["charts"]], ["p04-mix"])
+        self.assertEqual([t["key"] for t in found["tables"]], ["grid-records"])
