@@ -262,6 +262,107 @@ class HorizontalBarTests(unittest.TestCase):
 
 
 class DataVisualTests(unittest.TestCase):
+    def test_describe_short_names_return_canonical_schemas_and_examples(self) -> None:
+        short = ("line", "area", "pie", "donut", "radar", "scatter", "bubble", "waterfall",
+                 "funnel", "sankey", "treemap", "heatmap", "gantt", "dumbbell", "bullet", "pareto")
+        kinds = [f"{name}_chart" for name in short] + ["dual_axis_line_chart"]
+        for flags in ([], ["--compact"], ["--example"]):
+            code, out, err = _cli("describe", *short, "combo", *flags)
+            self.assertEqual((code, err), (0, ""))
+            self.assertEqual((code, out, err), _cli("describe", *kinds, *flags))
+        self.assertEqual(_cli("describe", "combo_chart"), _cli("describe", "dual_axis_line_chart"))
+
+    def test_describe_examples_feed_render_and_batch_directly(self) -> None:
+        kinds = CHARTS + TABLES
+        examples = []
+        for kind in kinds:
+            with self.subTest(kind=kind):
+                code, out, err = _cli("describe", kind, "--example")
+                self.assertEqual((code, err), (0, ""))
+                example = json.loads(out)
+                self.assertEqual(example["type"], kind)
+                examples.append(example)
+                code, svg, err = _cli("render", "--input", "-", stdin=out)
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(ET.fromstring(svg).get("id"), example["key"])
+        code, out, err = _cli("describe", "--example", *kinds)
+        self.assertEqual((code, err, json.loads(out)), (0, "", examples))
+        code, out, err = _cli("batch", "--input", "-", "--check-only", stdin=out)
+        self.assertEqual((code, err, json.loads(out)["ok"]), (0, "", len(kinds)))
+
+    def test_describe_example_requires_concrete_types_without_compact(self) -> None:
+        for args in ([], ["chart"], ["table"], ["box"], ["line", "unknown"], ["line", "--compact"]):
+            with self.subTest(args=args):
+                out, err = io.StringIO(), io.StringIO()
+                with redirect_stdout(out), redirect_stderr(err), self.assertRaises(SystemExit) as caught:
+                    main(["describe", "--example", *args])
+                self.assertEqual((caught.exception.code, out.getvalue()), (2, ""))
+                self.assertIn("--example", err.getvalue())
+
+    def test_box_plot_aliases_resolve_the_template_without_advertising_a_generator(self) -> None:
+        for flags in ([], ["--compact"]):
+            expected = _cli("describe", "box_plot", *flags)
+            self.assertEqual((expected[0], expected[2]), (0, ""))
+            for name in ("box", "boxplot", "box_plot_chart"):
+                with self.subTest(name=name, flags=flags):
+                    self.assertEqual(_cli("describe", name, *flags), expected)
+            template = json.loads(expected[1])["templates"]["box_plot"]
+            self.assertEqual(template["kind"], "visualization-svg")
+            self.assertEqual(template["reference"], "chart/box_plot_chart")
+            self.assertEqual(template["path"], "templates/charts/box_plot_chart.svg")
+            mixed = json.loads(_cli("describe", "box", "line", *flags)[1])
+            self.assertEqual(mixed.pop("templates"), {"box_plot": template})
+            if flags:
+                self.assertEqual(mixed, json.loads(_cli("describe", "line_chart", *flags)[1]))
+            else:
+                self.assertEqual(mixed, {"items": {"line_chart": describe("line_chart")}})
+
+    def test_describe_ambiguous_names_list_concrete_bar_charts(self) -> None:
+        bars = ("column_chart", "horizontal_bar_chart", "grouped_bar_chart", "stacked_bar_chart")
+        for name in ("column", "bar"):
+            with self.subTest(name=name):
+                out, err = io.StringIO(), io.StringIO()
+                with redirect_stdout(out), redirect_stderr(err), self.assertRaises(SystemExit) as caught:
+                    main(["describe", "line", name, "--compact"])
+                self.assertEqual((caught.exception.code, out.getvalue()), (2, ""))
+                for hint in bars:
+                    self.assertIn(hint, err.getvalue())
+
+    def test_annotation_schemas_match_rendered_axes_and_callout_positions(self) -> None:
+        kinds = ("column_chart", "horizontal_bar_chart", "grouped_bar_chart", "stacked_bar_chart",
+                 "line_chart", "area_chart", "stacked_area_chart", "dual_axis_line_chart",
+                 "scatter_chart", "bubble_chart")
+        for kind in kinds:
+            with self.subTest(kind=kind):
+                xy = kind in ("scatter_chart", "bubble_chart")
+                dual = kind == "dual_axis_line_chart"
+                axes = ["y", "x"] if xy else ["y", "secondary_y"] if dual else ["y"]
+                fields = json.loads(_cli("describe", kind)[1])["properties"]
+                for name in ("reference_lines", "highlight_bands"):
+                    self.assertEqual(fields[name]["items"]["properties"]["axis"]["enum"], axes)
+                callout = fields["callouts"]["items"]
+                position = "x" if xy else "category"
+                self.assertEqual(callout["required"], ["label", "value", position])
+                roles = ["primary", "secondary"] if dual else ["primary"]
+                self.assertEqual(callout["properties"]["axis"]["enum"], roles)
+                point = dict(label="A", value=2, axis=roles[-1])
+                spec = dict(_spec(kind), reference_lines=[dict(axis=axes[-1], value=2)],
+                            highlight_bands=[dict(axis=axes[-1], start=1, end=2)])
+                placed = {**point, position: 1}
+                render(dict(spec, callouts=[placed]))
+                if not dual:
+                    with self.assertRaisesRegex(ValueError, "callouts.*axis"):
+                        render(dict(spec, callouts=[dict(placed, axis="secondary")]))
+                with self.assertRaisesRegex(ValueError, f"callouts.*{position}"):
+                    render(dict(spec, callouts=[point]))
+                with self.assertRaisesRegex(ValueError, f"callouts.*{position}"):
+                    render(dict(spec, callouts=[{**point, position: "invalid"}]))
+                for axis in {"x", "secondary_y"} - set(axes):
+                    with self.assertRaisesRegex(ValueError, "highlight_bands.*axis"):
+                        render(dict(spec, highlight_bands=[dict(axis=axis, start=1, end=2)]))
+                    with self.assertRaisesRegex(ValueError, "reference_lines.*axis"):
+                        render(dict(spec, reference_lines=[dict(axis=axis, value=1)]))
+
     def test_describe_multiple_preserves_single_schemas(self) -> None:
         kinds = ("column_chart", "record_table")
         expected = {kind: describe(kind) for kind in kinds}
@@ -1012,6 +1113,13 @@ class DataVisualTests(unittest.TestCase):
                                               output_path=str(path)))
                 self.assertEqual(path.read_text(encoding="utf-8").strip(), render(data))
 
+    def test_batch_accepts_id_in_place_of_missing_key(self) -> None:
+        item = _spec()
+        item["id"] = item.pop("key")
+        code, out, err = _cli("batch", "--input", "-", "--check-only", stdin=json.dumps([item]))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(json.loads(out)["results"][0]["key"], item["id"])
+
     def test_batch_preflight_isolates_layout_and_schema_errors(self):
         tiny = dict(_spec(), key="tiny", frame=dict(FRAME, width=35, height=14))
         broken = dict(_spec(), key="mismatch", categories=["Only one"])
@@ -1063,6 +1171,19 @@ class DataVisualTests(unittest.TestCase):
         code, out, error = _cli("render", "--input", "-", "--check-only", stdin=spec)
         self.assertEqual((code, error), (0, ""))
         self.assertEqual(json.loads(out), dict(ok=True, key="net-sales", native=True))
+
+    def test_render_output_matches_stdout_and_preflight_skips_writes(self) -> None:
+        source = json.dumps(_spec("record_table"))
+        expected = _cli("render", "--input", "-", stdin=source)[1]
+        receipt = _cli("render", "--input", "-", "--check-only", stdin=source)
+        with tempfile.TemporaryDirectory() as tmp:
+            for flag in ("-o", "--output"):
+                path = Path(tmp) / f"{flag}.svg"
+                args = ("render", "--input", "-", flag, str(path))
+                self.assertEqual(_cli(*args, "--check-only", stdin=source), receipt)
+                self.assertFalse(path.exists())
+                self.assertEqual(_cli(*args, stdin=source), (0, "", ""))
+                self.assertEqual(path.read_text(encoding="utf-8"), expected)
 
     def test_invalid_input_and_overflow_never_emit_a_partial_group(self):
         bad = [dict(_spec(), key="A&B"), dict(_spec(), typo=True), dict(_spec(), native=1),
