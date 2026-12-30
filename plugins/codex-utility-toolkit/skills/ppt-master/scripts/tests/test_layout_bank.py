@@ -992,9 +992,11 @@ class LayoutTests(unittest.TestCase):
         methods = self._recall_json("--methods")
         self.assertEqual(len(methods), 32)
         self.assertEqual(sum(m["studies"] for m in methods), len(rows))
+        self.assertEqual(sum(m["featured_groups"] for m in methods), 125)
         self.assertEqual(len({row["study_id"] for row in rows}), 753)
         groups = [g for m in methods for g in browse_methods(rows, m["method"])]
         self.assertEqual(len(groups), 186)
+        self.assertEqual(sum(bool(g.get("featured")) for g in groups), 125)
         self.assertEqual({g["study_id"] for g in groups}, {r["study_group"] for r in rows})
         self.assertEqual(sum(bool(r.get("boundary_case")) for r in rows), 32)
         self.assertTrue(all(row["cue"] and len(row["cue"]) <= 160 for row in rows))
@@ -1002,41 +1004,147 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual([r["study_id"] for r in group], ["C034", "C035", "C036"])
         self.assertEqual([r["photo_inputs"] for r in group], [4, 5, 6])
         self.assertEqual({r["method"] for r in group}, {"grouped-evidence"})
+        self.assertTrue(all(r.get("featured") for r in group))
         scoped = self._recall_json("--list", "--method", "split-focus", "--catalog", "creative.regions.json")
         self.assertTrue(any(r["study_group"] == "B452" for r in scoped))
         self.assertTrue(all(r["catalog"] == "creative.regions.json" for r in scoped))
 
-    def test_method_group_breaks_only_equal_ranks(self) -> None:
+    def test_group_level_competition_featured_pool_and_ranking_fixes(self) -> None:
         refs = self._recall_json("--job", "channels", "--items", "4")[0]["references"]
         self.assertEqual([r["study_id"] for r in refs], ["C033", "C034", "C037"])
         refs = self._recall_json("--job", "channels", "--items", "4", "--images", "5",
                                  "--method", "grouped-evidence")[0]["references"]
         self.assertEqual(refs[0]["study_id"], "C035")
         self.assertEqual(refs[0]["study_group"], "C034")
-        # An equal crop can diversify. A worse crop or occupied reserve cannot.
+
+        # Group-level competition: each study_group submits its best variant first within a tier.
+        # Comparable aspect retention (0.80 vs 1.00) diversifies across distinct groups; severe crop
+        # loss (>0.35 gap) or --reserve collision never crowds out clean same-group variants.
         def candidate(page, group, x, width):
             return dict(job="collection", items=1, images=1, charts=0, page=page, study_group=group,
                         regions=[["picture", x, 0, width, 500]], objects={}, canvas_px=[1000, 1000])
 
         rows = [candidate(3, "a", 0, 500), candidate(2, "a", 0, 500), candidate(1, "a", 0, 500),
                 candidate(4, "b", 500, 500), candidate(5, "c", 600, 400)]
-        def order(**options):
-            return [r["page"] for r in reference_candidates(rows, "collection", 1, 1, **options)]
+        def order(pool=rows, **options):
+            return [r["page"] for r in reference_candidates(pool, "collection", 1, 1, **options)]
 
         self.assertEqual(order(), [1, 4, 5])
-        self.assertEqual(order(aspects=[1]), [1, 4, 2])
+        self.assertEqual(order(aspects=[1]), [1, 4, 5])
         self.assertEqual(order(reserve=(.8, 0, .1, .1)), [1, 2, 3])
+        severe_rows = [*rows[:4], candidate(5, "c", 600, 150)]  # 0.30 retained (0.70 drop > 0.35)
+        self.assertEqual(order(severe_rows, aspects=[1]), [1, 4, 2])
+
+        # Real built-in queries no longer let one study_group hog all 3 recommendation slots.
+        for job, items, images in (("team", 4, 4), ("proof", 7, 7), ("geography", 3, 2)):
+            with self.subTest(job=job, items=items, images=images):
+                q_refs = self._recall_json(
+                    "--job", job, "--items", str(items), "--images", str(images), "--role", "content",
+                )[0]["references"]
+                groups = [r["study_group"] for r in q_refs if r.get("study_group")]
+                self.assertEqual(len(groups), len(set(groups)))
+
+        # Positive --images ranks by actual bindable photo_inputs (never letting 0-photo or 1-pic
+        # ornament slides outrank real matching photo compositions).
+        proc = self._recall_json("--job", "process", "--items", "5", "--images", "5")[0]["references"]
+        self.assertEqual(proc[0]["photo_inputs"], 5)
+        self.assertNotIn("B346", {r.get("study_id") for r in proc})
+        rev4 = self._recall_json("--job", "review", "--items", "4", "--images", "4")[0]["references"]
+        self.assertEqual(rev4[0]["photo_inputs"], 4)
+        self.assertNotEqual(rev4[0].get("study_id"), "B032")
+
+        # Default featured pool excludes pure-text box grids (B008/B107/B346), while --all,
+        # explicit --method, --page, and s.study() retain full access to all 753 indexed studies.
+        rev0 = self._recall_json("--job", "review", "--items", "3", "--images", "0")[0]["references"]
+        self.assertTrue(all(r.get("featured") for r in rev0))
+        self.assertTrue({"B008", "B011", "B014"}.isdisjoint({r.get("study_id") for r in rev0}))
+        rev_all = self._recall_json("--job", "review", "--items", "3", "--images", "0", "--all")[0]["references"]
+        self.assertTrue(any(not r.get("featured") for r in rev_all))
+        peer_refs = self._recall_json(
+            "--job", "review", "--items", "3", "--images", "0", "--method", "peer-rhythm",
+        )[0]["references"]
+        self.assertTrue(peer_refs and all(r["method"] == "peer-rhythm" for r in peer_refs))
+        b008_page = self._recall_json("--page", "B008", "--frame", "0", "0", "1280", "720")
+        self.assertEqual(b008_page["study_id"], "B008")
+        self.assertTrue(Slide(project_path=self.root).study("B008").texts)
+
+        # --reserve penalizes pure-text matrices overlapping requested copy space (even under --all),
+        # while chart/visual layouts with clear copy zones rank first.
+        met_res = self._recall_json(
+            "--job", "metrics", "--items", "4", "--images", "0", "--reserve", ".7", "0", ".3", "1", "--all",
+        )[0]["references"]
+        self.assertNotEqual(met_res[0].get("study_id"), "B107")
+        self.assertGreater(met_res[0]["charts"], 0)
+
+        # Picture-style --technique prefers usable picture_treatments even when --images is omitted.
+        sh_refs = self._recall_json("--job", "compare", "--items", "2", "--technique", "shadow")[0]["references"]
+        self.assertTrue(all("shadow" in r["picture_treatments"] for r in sh_refs))
+
+        # Invalid --all usages fail cleanly.
+        for bad in (
+            ["--list", "--all"],
+            ["--methods", "--all"],
+            ["--page", "B008", "--frame", "0", "0", "1280", "720", "--all"],
+            ["--job", "review", "--items", "3", "--no-local", "--all"],
+        ):
+            with self.subTest(bad=bad), redirect_stderr(StringIO()):
+                self.assertEqual(recall(bad), 1)
+
+    def test_featured_default_pool_preserves_full_visual_and_data_capability_coverage(self) -> None:
+        from composition_recall import _for_inputs, _linked_treatments, _load_discovered_catalogs
+
+        with patch("composition_recall._STUDIES", self.root / "empty_local"):
+            all_rows = _load_discovered_catalogs()
+        default_pool = [r for r in all_rows if "_method_order" not in r or r.get("featured")]
+        self.assertLess(len(default_pool), 520)
+
+        # 100% preservation of bindable (job, 1..6 photo_inputs), linked picture treatments, and chart counts.
+        def bindable_keys(pool):
+            return {
+                (r["job"], k)
+                for r in pool
+                for k in range(1, 7)
+                if catalog_picture_fit(_for_inputs(r, k), [1.5] * k) is not None
+            }
+
+        self.assertEqual(bindable_keys(default_pool), bindable_keys(all_rows))
+        self.assertEqual(
+            {(r["job"], t) for r in default_pool for t in _linked_treatments(r)},
+            {(r["job"], t) for r in all_rows for t in _linked_treatments(r)},
+        )
+        self.assertEqual(
+            {(r["job"], r["charts"]) for r in default_pool if r["charts"] > 0},
+            {(r["job"], r["charts"]) for r in all_rows if r["charts"] > 0},
+        )
+        # Zero top-1 aspect-retention regression across representative aspect patterns.
+        for job in RECIPES:
+            for asp in ([16 / 9], [1.0], [9 / 16], [16 / 9, 16 / 9], [1.0, 1.0], [9 / 16, 9 / 16]):
+                best_all = max(
+                    (min(p["box_retained"]) for r in all_rows
+                     if r["job"] == job and (p := catalog_picture_fit(_for_inputs(r, len(asp)), asp))),
+                    default=None,
+                )
+                if best_all is None:
+                    continue
+                best_def = max(
+                    (min(p["box_retained"]) for r in default_pool
+                     if r["job"] == job and (p := catalog_picture_fit(_for_inputs(r, len(asp)), asp))),
+                    default=None,
+                )
+                self.assertIsNotNone(best_def, (job, asp))
+                self.assertLessEqual(best_all - best_def, 0.001, (job, asp))
 
     def test_same_named_catalog_does_not_inherit_method_or_windows(self) -> None:
         local = self.root / "creative.regions.json"
         row = dict(page=61, job="lead", items=1, images=1, charts=0, objects={},
-                   regions=[["picture", 0, 0, 800, 800]], cue="Local composition.")
+                   regions=[["picture", 0, 0, 800, 800]], cue="Local composition.", featured=True)
         local.write_text(json.dumps([row]), encoding="utf-8")
         with patch("composition_recall._STUDIES", self.root), redirect_stdout(StringIO()) as out:
             self.assertEqual(recall(["--list", "--catalog", local.name]), 0)
         entry, = json.loads(out.getvalue())
         self.assertEqual(entry["cue"], row["cue"])
         self.assertNotIn("method", entry)
+        self.assertNotIn("featured", entry)
         self.assertNotIn("foreground_slots", entry)
         self.assertEqual(self._recall_json("--methods", "--catalog", str(local)), [])
 
@@ -1521,7 +1629,7 @@ class LayoutTests(unittest.TestCase):
         self.assertTrue(direct["boxes"])
 
     def test_studio_sample_diversifies_contours_honors_exclude_and_warns_on_folds(self) -> None:
-        from composition_recall import _CREATIVE_CONTOURS, _FOLDED_CAUTION_PAGES, _STUDIO_CONTOURS
+        from composition_recall import _BUSINESS_CONTOURS, _CREATIVE_CONTOURS, _FOLDED_CAUTION_PAGES, _STUDIO_CONTOURS
 
         # Built-in contour, flexible, framing metadata and all 6 folded-ribbon caution notes.
         diamond = self._recall_json("--page", "studio:67", "--frame", "0", "0", "1280", "720")
@@ -1550,15 +1658,21 @@ class LayoutTests(unittest.TestCase):
             "--list", "--sample", "3", "--images", "1", "--seed", "7", "--preview", str(sample_svg),
         )
         self.assertEqual(len(picks), 3)
-        buckets = [
-            (_STUDIO_CONTOURS[p["page"]][1] if p["catalog"] == "studio.regions.json" else _CREATIVE_CONTOURS[p["page"]][1])
-            for p in picks
-        ]
+        def _bucket(entry: dict) -> str:
+            if entry["catalog"] == "studio.regions.json":
+                return _STUDIO_CONTOURS[entry["page"]][1]
+            if entry["catalog"] == "creative.regions.json":
+                return _CREATIVE_CONTOURS[entry["page"]][1]
+            return _BUSINESS_CONTOURS[entry["page"]][1]
+
+        buckets = [_bucket(p) for p in picks]
         self.assertEqual(len(buckets), len(set(buckets)))
         self.assertNotIn("folded-ribbon", buckets)
         self.assertTrue(any(p["framing"]["windows"] == 1 for p in picks))
         self.assertTrue(any(p["framing"]["windows"] > 1 for p in picks))
-        self.assertTrue(all(p["photo_inputs"] == 1 and p.get("contour") and p.get("framing") for p in picks))
+        self.assertTrue(
+            all((p["photo_inputs"] == 1 or p.get("flexible")) and p.get("contour") and p.get("framing") for p in picks)
+        )
         tree = ET.parse(sample_svg)
         self.assertEqual(len(tree.findall("{*}svg")), 3)
         labels = [el.text for el in tree.findall("{*}text")]
@@ -1578,8 +1692,32 @@ class LayoutTests(unittest.TestCase):
         second = self._recall_json(
             "--list", "--sample", "--images", "1", "--seed", "7", "--exclude", ",".join(used),
         )
-        self.assertEqual(len(second), 3)
+        self.assertEqual(len(second), 9)
         self.assertTrue(set(used).isdisjoint({p["handle"] for p in second}))
+
+        # Bare --job ... --sample fills formal references + sampled up to 9 (3x3 contact sheet).
+        job_default = self._recall_json("--job", "overview", "--items", "1", "--images", "1", "--sample", "--seed", "7")[0]
+        self.assertEqual(len(job_default["references"]) + len(job_default["sampled"]), 9)
+
+        # Narrow pools (<9 eligible) return faithfully without mixing mismatched tones.
+        narrow = self._recall_json("--role", "content", "--tone", "expressive", "--images", "2", "--sample", "--seed", "7")
+        self.assertGreater(len(narrow), 0)
+        self.assertLess(len(narrow), 9)
+        self.assertTrue(all(p["tone"] == "expressive" for p in narrow))
+
+        # Ordinary photo sampling prioritizes ready-to-use apertures ahead of transparent-cutout studies.
+        expr_nine = self._recall_json(
+            "--role", "cover", "--role", "section", "--role", "ending",
+            "--tone", "expressive", "--images", "1", "--sample", "--seed", "1",
+        )
+        self.assertEqual(len(expr_nine), 9)
+        cutout_idx = [
+            i for i, p in enumerate(expr_nine)
+            if any("transparent foreground PNG" in n for n in p.get("asset_needs", []))
+        ]
+        non_cutout_idx = [i for i in range(len(expr_nine)) if i not in cutout_idx]
+        if cutout_idx and non_cutout_idx:
+            self.assertGreater(min(cutout_idx), max(non_cutout_idx))
         method_filtered = self._recall_json("--list", "--method", "crossing-windows", "--exclude", "C60")
         self.assertNotIn("C060", {e["study_id"] for e in method_filtered})
         method_filtered_alt = self._recall_json("--list", "--method", "crossing-windows", "--exclude", "creative:60")
@@ -1648,6 +1786,38 @@ class LayoutTests(unittest.TestCase):
         self.assertTrue({"studio:320", "studio:391", "B485"}.isdisjoint(toc_all))
         ending_all = {p["handle"] for p in self._recall_json("--list", "--sample", "30", "--role", "ending", "--seed", "3")}
         self.assertTrue({"C044", "B485", "studio:265", "studio:205"}.issubset(ending_all))
+        cover_all = {p["handle"] for p in self._recall_json("--list", "--sample", "30", "--role", "cover", "--seed", "3")}
+        self.assertTrue({"studio:145", "studio:456", "studio:206"}.isdisjoint(cover_all))
+        self.assertNotIn("studio:456", sec_all)
+        self.assertTrue({"studio:145", "studio:456"}.isdisjoint(ending_all))
+        sec_all_any = {p["handle"] for p in self._recall_json("--list", "--sample", "30", "--role", "section", "--seed", "3")}
+        self.assertIn("studio:145", sec_all_any)
+        s145 = self._recall_json("--page", "studio:145", "--frame", "0", "0", "1280", "720")
+        self.assertEqual(s145["contour"], "aligned-slanted-panels")
+        self.assertEqual(s145["tone"], "restrained")
+        self.assertTrue(s145["flexible"])
+        self.assertEqual(s145["roles"], ["section", "content"])
+
+        # Tone balancing: default cover/section/ending --sample 3 includes both restrained and expressive,
+        # while explicit --tone filters strictly and invalid --tone usages fail cleanly.
+        for role_name in ("cover", "section", "ending"):
+            mixed = self._recall_json("--list", "--sample", "3", "--role", role_name, "--seed", "7")
+            self.assertEqual({p["tone"] for p in mixed}, {"restrained", "expressive"}, role_name)
+        restrained_covers = self._recall_json("--list", "--sample", "3", "--role", "cover", "--tone", "restrained", "--seed", "7")
+        self.assertEqual(len(restrained_covers), 3)
+        self.assertTrue(all(p["tone"] == "restrained" for p in restrained_covers))
+        self.assertTrue({"studio:285", "studio:398", "studio:85"}.isdisjoint({p["handle"] for p in restrained_covers}))
+        expressive_covers = self._recall_json("--list", "--sample", "3", "--role", "cover", "--tone", "expressive", "--seed", "7")
+        self.assertEqual(len(expressive_covers), 3)
+        self.assertTrue(all(p["tone"] == "expressive" for p in expressive_covers))
+        for bad in (
+            ["--job", "overview", "--items", "1", "--no-local", "--tone", "restrained"],
+            ["--list", "--method", "split-focus", "--tone", "restrained"],
+            ["--methods", "--tone", "restrained"],
+            ["--page", "studio:380", "--frame", "0", "0", "1280", "720", "--tone", "restrained"],
+        ):
+            with self.subTest(bad=bad), redirect_stderr(StringIO()):
+                self.assertEqual(recall(bad), 1)
 
         # --reserve with --sample keeps clear candidates ahead of colliding ones.
         clear_sample = self._recall_json(
@@ -1760,3 +1930,69 @@ class LayoutTests(unittest.TestCase):
             with self.subTest(bad_kwargs=bad_kwargs), self.assertRaises(ValueError):
                 st4.photos(self.pic, **bad_kwargs)
         self.assertEqual(s4.render(), before)
+
+    def test_multirole_sample_tone_filtered_job_references_and_anti_monopoly_spread(self) -> None:
+        from collections import Counter
+
+        from composition_recall import _load_discovered_catalogs, _study_handle, sample_studio_studies
+
+        # 1. Standalone --sample auto-infers --list, and missing mode fails cleanly.
+        inferred = self._recall_json("--role", "cover", "--tone", "restrained", "--images", "1", "--sample", "3", "--seed", "7")
+        self.assertEqual(len(inferred), 3)
+        self.assertTrue(all(p["tone"] == "restrained" and "cover" in p["roles"] for p in inferred))
+        with redirect_stderr(StringIO()):
+            self.assertEqual(recall([]), 1)
+
+        # 2. Repeatable --role merges eligible pools, and --sample accepts --aspects/--reserve without --job.
+        multi_role = self._recall_json(
+            "--role", "cover", "--role", "section", "--tone", "restrained",
+            "--aspects", "16:9", "--reserve", ".04", ".12", ".38", ".28", "--sample", "6", "--seed", "42",
+        )
+        self.assertEqual(len(multi_role), 6)
+        self.assertEqual(len({p["handle"] for p in multi_role}), 6)
+        self.assertTrue(all(p["tone"] == "restrained" and ({"cover", "section"} & set(p["roles"])) for p in multi_role))
+        self.assertTrue(all(p.get("binding") and p["binding"]["box_retained"] for p in multi_role))
+
+        # 3. --list --role cover --images 1 works without --sample.
+        listed = self._recall_json("--list", "--role", "cover", "--images", "1")
+        listed_handles = {p["handle"] for p in listed}
+        self.assertTrue({"C014", "B450", "B506", "B527", "C003", "C022", "C063", "C030", "B201", "studio:383"}.issubset(listed_handles))
+
+        # 4. --job --tone filters formal references as well as sampled picks (never leaking expressive into restrained).
+        job_restrained = self._recall_json(
+            "--job", "overview", "--items", "1", "--role", "cover", "--tone", "restrained", "--sample", "3", "--seed", "7",
+        )[0]
+        self.assertTrue(job_restrained["references"])
+        self.assertTrue(all(r.get("tone") == "restrained" for r in job_restrained["references"]))
+        self.assertTrue(all(r.get("tone") == "restrained" for r in job_restrained["sampled"]))
+        self.assertTrue(
+            {"studio:67", "studio:115", "studio:85"}.isdisjoint({r["handle"] for r in job_restrained["references"]})
+        )
+        # Standalone --job --tone restrained without --sample or --role also rejects expressive silhouettes.
+        job_standalone = self._recall_json("--job", "overview", "--items", "1", "--tone", "restrained")[0]
+        self.assertTrue(job_standalone["references"])
+        self.assertTrue(all(r.get("tone") != "expressive" for r in job_standalone["references"]))
+        job_expressive = self._recall_json("--job", "overview", "--items", "1", "--tone", "expressive")[0]
+        self.assertTrue(job_expressive["references"])
+        self.assertTrue(all(r.get("tone") == "expressive" for r in job_expressive["references"]))
+
+        # 5. Anti-monopoly spread: across 200 seeds no silhouette monopolizes inclusion or slot #1.
+        catalog = _load_discovered_catalogs()
+        for role_name, tone_name, min_combos in (
+            ("cover", "restrained", 20),
+            ("cover", "expressive", 40),
+            ("ending", "restrained", 20),
+        ):
+            inc: Counter[str] = Counter()
+            slot1: Counter[str] = Counter()
+            combos: set[tuple[str, ...]] = set()
+            for seed in range(200):
+                picks = sample_studio_studies(catalog, 3, images=1, role=role_name, tone=tone_name, seed=seed)
+                handles = [_study_handle(r) for r, _, _ in picks]
+                combos.add(tuple(sorted(handles)))
+                for h in handles:
+                    inc[h] += 1
+                slot1[handles[0]] += 1
+            self.assertGreaterEqual(len(combos), min_combos, (role_name, tone_name))
+            self.assertLess(inc.most_common(1)[0][1] / 200, 0.55, (role_name, tone_name, inc.most_common(3)))
+            self.assertLess(slot1.most_common(1)[0][1] / 200, 0.25, (role_name, tone_name, slot1.most_common(3)))

@@ -56,6 +56,7 @@ _STUDIES = _SCRIPTS.parent / "templates/local/compositions"
 _CATALOG_ERRORS = (OSError, ValueError, TypeError, KeyError, RuntimeError, ArithmeticError, SyntaxError)
 _FAMILIES = ("panorama", "collage", "contour", "lettering", "object", "grouping", "breakout", "focus", "reveal")
 _PAGE_ROLES = ("cover", "toc", "section", "content", "ending")
+_SILHOUETTE_TONES = ("restrained", "expressive")
 
 
 def _library_catalog(name: str) -> list[dict]:
@@ -360,7 +361,7 @@ def catalog_pages(pages: list[dict], labels: dict) -> list[dict]:
 
 
 def _clearance(row, reserve, frame=None):
-    """Penalize pictures or data occupying requested copy space. Full backgrounds are reviewed separately."""
+    """Penalize media/data occupying copy space (2), or dense pure-text grids overlapping it (1)."""
     if reserve is None:
         return 0
     if not row.get("regions"):
@@ -369,13 +370,18 @@ def _clearance(row, reserve, frame=None):
     clips_map = row.get("clips") or {}
     canvas = None
     picture = 0
+    has_non_text = False
+    text_overlap = False
     for role, u, v, a, b in row["regions"]:
         if role == "picture":
             picture += 1
             if a*b >= 980000 or ("picture_slots" in row and picture not in row["picture_slots"]):
                 continue
         if role == "text":
+            if x < u+a and u < x+w and y < v+b and v < y+h:
+                text_overlap = True
             continue
+        has_non_text = True
         if x < u+a and u < x+w and y < v+b and v < y+h:
             key = f"picture-{picture}"
             if role == "picture" and key in clips_map:
@@ -390,6 +396,8 @@ def _clearance(row, reserve, frame=None):
                 if not contour_intersects_rect(box, projected, target):
                     continue
             return 2
+    if not has_non_text and text_overlap:
+        return 1
     return 0
 
 
@@ -698,7 +706,7 @@ _STUDIO_CONTOURS: dict[int, tuple[str, str]] = {
     414: ("upright-fan-arc", "sweeping-curve"),
     416: ("winding-timeline-band", "sweeping-curve"),
     # geometric-slanted: stepped openings, slanted panels, filmstrips, converging wings
-    145: ("staggered-slanted-panels", "geometric-slanted"),
+    145: ("aligned-slanted-panels", "geometric-slanted"),
     183: ("angled-seam-sequence", "geometric-slanted"),
     205: ("tilted-filmstrips", "geometric-slanted"),
     213: ("alternating-slanted-frames", "geometric-slanted"),
@@ -727,14 +735,21 @@ _STUDIO_CONTOURS: dict[int, tuple[str, str]] = {
 _CREATIVE_CONTOURS: dict[int, tuple[str, str]] = {
     3: ("quarter-circle-corner", "sweeping-curve"),
     7: ("rising-semicircle-hub", "arch-capsule"),
+    14: ("curved-top-banner", "sweeping-curve"),
     16: ("central-circle-orbit", "arch-capsule"),
+    22: ("staggered-slanted-pair", "geometric-slanted"),
     30: ("opposing-arch-wings", "arch-capsule"),
     44: ("semicircular-dome-quad", "sweeping-curve"),
     53: ("staggered-semicircle-grid", "arch-capsule"),
+    63: ("triple-slanted-panels", "geometric-slanted"),
     99: ("triple-peak-silhouettes", "geometric-slanted"),
 }
 _BUSINESS_CONTOURS: dict[int, tuple[str, str]] = {
+    201: ("bottom-wave-horizon", "sweeping-curve"),
+    450: ("gentle-s-curve-panel", "sweeping-curve"),
     485: ("curved-photo-wall", "sweeping-curve"),
+    506: ("horizontal-d-arch", "arch-capsule"),
+    527: ("circular-medallion-split", "arch-capsule"),
 }
 
 # Natural page-role affinities aligned with flat data-pptx-page-role (cover, toc, section, content, ending).
@@ -746,16 +761,16 @@ _STUDIO_ROLES: dict[int, tuple[str, ...]] = {
     115: ("cover", "section", "content", "ending"),
     126: ("cover", "section", "ending"),
     196: ("cover", "section", "ending"),
-    206: ("cover", "section", "content"),
+    206: ("section", "content"),
     215: ("cover", "section"),
     258: ("cover", "section", "content", "ending"),
     307: ("cover", "section", "content"),
     312: ("cover", "section"),
     350: ("cover", "section", "ending"),
-    380: ("cover", "section", "content"),
-    383: ("section", "content", "ending"),
+    380: ("cover", "section", "content", "ending"),
+    383: ("cover", "section", "content", "ending"),
     398: ("cover", "section", "ending"),
-    456: ("cover", "section", "content", "ending"),
+    456: ("content",),
     # Natural TOC / agenda / hub & timeline contours
     3: ("toc", "content"),
     96: ("toc", "content"),
@@ -770,7 +785,7 @@ _STUDIO_ROLES: dict[int, tuple[str, ...]] = {
     79: ("content",),
     113: ("content",),
     123: ("content",),
-    145: ("cover", "content", "ending"),
+    145: ("section", "content"),
     159: ("content",),
     165: ("section", "content"),
     183: ("toc", "content"),
@@ -803,20 +818,35 @@ _STUDIO_ROLES: dict[int, tuple[str, ...]] = {
     454: ("content",),
 }
 _CREATIVE_ROLES: dict[int, tuple[str, ...]] = {
-    3: ("toc", "content"),
+    3: ("cover", "toc", "section", "content", "ending"),
     7: ("toc", "content"),
+    14: ("cover", "section", "ending"),
     16: ("toc", "content"),
-    30: ("section", "content"),
+    22: ("cover", "section", "content", "ending"),
+    30: ("cover", "section", "content", "ending"),
     44: ("ending", "section", "cover"),
     53: ("toc", "content"),
+    63: ("cover", "section", "content", "ending"),
     99: ("cover", "section", "content", "ending"),
 }
 _BUSINESS_ROLES: dict[int, tuple[str, ...]] = {
+    201: ("cover", "section", "ending"),
+    450: ("cover", "section", "content", "ending"),
     485: ("cover", "ending"),
+    506: ("cover", "section", "toc", "content", "ending"),
+    527: ("cover", "section", "toc", "content", "ending"),
 }
 
-_FLEXIBLE_STUDIO_PAGES = frozenset({258, 398, 196, 126, 380, 307, 165, 159, 331, 227, 285, 414})
-_FLEXIBLE_CREATIVE_PAGES = frozenset({30, 44, 99})
+# Restrained architectural/geometric contours suited to formal or executive topics;
+# all other tagged silhouettes carry an expressive/artistic tone.
+_RESTRAINED_STUDIO_PAGES = frozenset({
+    3, 54, 96, 145, 183, 205, 265, 271, 287, 311, 342, 359, 380, 390, 391, 411, 413, 414, 416, 452, 456,
+})
+_RESTRAINED_CREATIVE_PAGES = frozenset({3, 7, 14, 16, 22, 30, 44, 63})
+_RESTRAINED_BUSINESS_PAGES = frozenset({450, 485, 506, 527})
+
+_FLEXIBLE_STUDIO_PAGES = frozenset({145, 258, 398, 196, 126, 380, 307, 165, 159, 331, 227, 285, 414})
+_FLEXIBLE_CREATIVE_PAGES = frozenset({22, 30, 44, 63, 99})
 _FOLDED_CAUTION_PAGES = frozenset({159, 165, 307, 331, 337, 397})
 _SPECIALIZED_SAMPLE_SKIP = frozenset({3, 96, 101, 113, 390, 416})
 _FOLDED_CAUTION = (
@@ -857,14 +887,51 @@ def _study_roles(row: dict) -> tuple[str, ...] | None:
     return None
 
 
-def _matches_role(row: dict, role: str | None) -> bool:
-    if not role:
+def _study_tone(row: dict) -> str | None:
+    if not _silhouette_contour(row):
+        return None
+    if _is_builtin_studio(row):
+        return "restrained" if row["page"] in _RESTRAINED_STUDIO_PAGES else "expressive"
+    if _is_builtin_creative(row):
+        return "restrained" if row["page"] in _RESTRAINED_CREATIVE_PAGES else "expressive"
+    if _is_builtin_business(row):
+        return "restrained" if row["page"] in _RESTRAINED_BUSINESS_PAGES else "expressive"
+    return None
+
+
+def _normalize_roles(role: str | Collection[str] | None) -> tuple[str, ...]:
+    """Validate and deduplicate one or more page roles while preserving order."""
+    if role is None:
+        return ()
+    items = (role,) if isinstance(role, str) else tuple(role)
+    seen: list[str] = []
+    for item in items:
+        if item not in _PAGE_ROLES:
+            raise ValueError(f"Choose a page role from {', '.join(_PAGE_ROLES)}")
+        if item not in seen:
+            seen.append(item)
+    return tuple(seen)
+
+
+def _matches_role(row: dict, role: str | Collection[str] | None) -> bool:
+    roles_filter = _normalize_roles(role)
+    if not roles_filter:
         return True
     roles = _study_roles(row)
     if roles is not None:
-        return role in roles
+        return any(r in roles for r in roles_filter)
     # Uncurated business/creative/local rows were filtered as content layouts.
-    return role == "content"
+    return "content" in roles_filter
+
+
+def _matches_tone(row: dict, tone: str | None) -> bool:
+    if tone is None:
+        return True
+    row_tone = _study_tone(row)
+    if tone == "expressive":
+        return row_tone == "expressive"
+    # Restrained filters reject expressive silhouettes while keeping restrained silhouettes and neutral data layouts.
+    return row_tone != "expressive"
 
 
 def _is_flexible_study(row: dict) -> bool:
@@ -994,6 +1061,9 @@ def _study_info(row):
     contour = _silhouette_contour(row)
     if contour:
         info["contour"] = contour[0]
+    tone = _study_tone(row)
+    if tone:
+        info["tone"] = tone
     roles = _study_roles(row)
     if roles:
         info["roles"] = list(roles)
@@ -1002,7 +1072,7 @@ def _study_info(row):
     if _is_builtin_studio(row) and row["page"] in _FOLDED_CAUTION_PAGES:
         info["caution"] = _FOLDED_CAUTION
     if "_method_order" in row:
-        info.update({k: row[k] for k in ("method", "study_id", "study_group", "boundary_case",
+        info.update({k: row[k] for k in ("method", "study_id", "study_group", "featured", "boundary_case",
                                         "foreground_slots") if k in row})
         windows = _windows(row, "picture")
         info["picture_regions"] = len(windows)
@@ -1019,40 +1089,39 @@ def _study_info(row):
     return info
 
 
-def _shortlist(matches, rank):
-    """Select up to 3 studies, keeping exact rank order while diversifying groups and studio families."""
-    scored = sorted(((rank(pair), pair) for pair in matches), key=lambda x: (x[0], x[1][0]["page"]))
+def _shortlist(matches, rank, *, max_aspect_gap: float = 0.35):
+    """Select up to 3 studies with group-level competition per tier and studio family diversity."""
+    def _sort_key(item):
+        score, pair = item
+        return (score, 0 if _is_builtin_studio(pair[0]) else 1, pair[0]["page"])
+
+    scored = sorted(((rank(pair), pair) for pair in matches), key=_sort_key)
     result = []
     seen_groups: set[str] = set()
     seen_families: set[str] = set()
     has_studio = False
 
-    # Group by structural tier (items match, reserve clearance, item delta, window fit,
-    # direct technique, backdrop) so stronger structural matches always win first.
-    for _, tier_iter in groupby(scored, key=lambda x: x[0][:6]):
-        remaining = list(tier_iter)
+    def _pick_from(pool: list) -> None:
+        nonlocal has_studio
+        remaining = list(pool)
         while remaining and len(result) < 3:
             best_rank, best_match = remaining[0]
             chosen_idx = 0
             best_row = best_match[0]
-            best_group = best_row.get("study_group")
             best_family = best_row.get("family")
-            dup_group = best_group is not None and best_group in seen_groups
             dup_family = best_family is not None and best_family in seen_families
             # On exact rank ties spanning both indexed catalogs and family-tagged studio studies,
             # reserve one slot for an unseen studio family instead of losing solely to page-number order.
             surface_studio = (
-                not dup_group
-                and not dup_family
+                not dup_family
                 and best_family is None
                 and not has_studio
                 and len(result) >= 1
             )
-            if dup_group or dup_family or surface_studio:
-                best_kept = -best_rank[6]
+            if dup_family or surface_studio:
+                best_kept = -best_rank[7]
                 for idx, (cand_rank, cand_match) in enumerate(remaining[1:], 1):
                     cand_row = cand_match[0]
-                    cand_group = cand_row.get("study_group")
                     cand_family = cand_row.get("family")
                     if surface_studio:
                         if cand_rank != best_rank:
@@ -1061,20 +1130,11 @@ def _shortlist(matches, rank):
                             continue
                         chosen_idx = idx
                         break
-                    if dup_group:
-                        if cand_rank != best_rank:
-                            break
-                        if cand_group is not None and cand_group in seen_groups:
-                            continue
-                        if cand_family is not None and cand_family in seen_families:
-                            continue
-                        chosen_idx = idx
-                        break
                     # dup_family: allow replacing a duplicate studio family within close aspect fit (<= 0.10).
-                    cand_kept = -cand_rank[6]
-                    if cand_rank != best_rank and (best_kept - cand_kept > 0.10 or cand_rank[8:] != best_rank[8:]):
-                        continue
-                    if cand_group is not None and cand_group in seen_groups:
+                    if cand_rank[:7] != best_rank[:7]:
+                        break
+                    cand_kept = -cand_rank[7]
+                    if cand_rank != best_rank and (best_kept - cand_kept > 0.10 or cand_rank[9:] != best_rank[9:]):
                         continue
                     if cand_family is not None and cand_family in seen_families:
                         continue
@@ -1088,6 +1148,32 @@ def _shortlist(matches, rank):
                 seen_families.add(row["family"])
                 has_studio = True
             result.append(chosen)
+
+    # Tier by (no_photos, reserve clearance) so photo-bearing and reserve-clear studies always beat
+    # zero-photo or colliding alternatives. Within each tier, each study_group submits its single
+    # best-ranked variant first; same-group or severely-cropped variants backfill only when <3 distinct
+    # groups exist in that tier.
+    for _, tier_iter in groupby(scored, key=lambda x: x[0][:2]):
+        tier = list(tier_iter)
+        tier_groups: set[str] = set()
+        distinct = []
+        spillover = []
+        leader_kept = -tier[0][0][7]
+        for item in tier:
+            grp = item[1][0].get("study_group")
+            item_kept = -item[0][7]
+            severe_crop = leader_kept > 0 and (leader_kept - item_kept) > max_aspect_gap
+            if grp is None:
+                (spillover if severe_crop else distinct).append(item)
+            elif grp not in seen_groups and grp not in tier_groups:
+                tier_groups.add(grp)
+                (spillover if severe_crop else distinct).append(item)
+            else:
+                spillover.append(item)
+        _pick_from(distinct)
+        if len(result) < 3 and spillover:
+            spillover.sort(key=_sort_key)
+            _pick_from(spillover)
         if len(result) == 3:
             break
     return result
@@ -1104,17 +1190,21 @@ def reference_candidates(catalog: list[dict], job: str, items: int, images: int 
                          reserve: tuple[float, float, float, float] | None = None,
                          technique: str | None = None, aspects=None, frame=None, reorder=False,
                          family: str | None = None, method: str | None = None,
-                         role: str | None = None,
-                         exclude: Collection[str] = ()) -> list[dict]:
+                         role: str | Collection[str] | None = None,
+                         tone: str | None = None,
+                         exclude: Collection[str] = (),
+                         featured_only: bool = True) -> list[dict]:
     """Prefer a known relationship and item count. Zero available photos does not veto sourcing."""
     _validate_reserve(reserve)
-    if role is not None and role not in _PAGE_ROLES:
-        raise ValueError(f"Choose a page role from {', '.join(_PAGE_ROLES)}")
+    roles_filter = _normalize_roles(role)
+    if tone is not None and tone not in _SILHOUETTE_TONES:
+        raise ValueError(f"Choose a silhouette tone from {', '.join(_SILHOUETTE_TONES)}")
     if reorder and aspects is None:
         raise ValueError("Supply picture aspects to allow reordering")
     if aspects is not None and images not in (None, len(aspects)):
         raise ValueError("Match the number of picture aspects to the image count")
     excluded = {_canonical_handle_key(h) for h in exclude if h}
+    use_featured = featured_only and not method
 
     def rank(match):
         row, plan = match
@@ -1122,25 +1212,51 @@ def reference_candidates(catalog: list[dict], job: str, items: int, images: int 
         # One view per item is a useful hint for peer/sequence studies. Grouped
         # evidence, charts and processes can have many views per semantic unit.
         windows = _picture_windows(row)
-        inputs = _photo_inputs(row, windows if "picture_slots" in row else row["images"])
+        raw_count = len(_principal_pictures(row)) if row.get("regions") else row["images"]
+        inputs = _photo_inputs(row, raw_count)
+        no_photos = 1 if (images and inputs == 0) else 0
+        clearance = _clearance(row, reserve, frame)
+        items_mismatch = 1 if (n is not None and n != items) else 0
+        items_delta = abs((n or items) - items)
+        img_delta = abs(inputs - images) if images else 0
+        n_unlabelled = 1 if n is None else 0
         fit = 0
         if n is None and job in {"sequence", "collection", "team", "proof", "partners"}:
             fit = abs(windows - items) if windows else math.inf
-        direct = technique in _linked_treatments(row) if technique and images else False
+        direct = (
+            technique in _linked_treatments(row)
+            if (technique and technique in _PICTURE_STYLES and images != 0)
+            else False
+        )
         kept = plan["box_retained"] if plan else [0]
         # A full-bleed underlay can score a perfect rectangular fit with no usable cuts.
-        backdrop = family == "panorama" and not row.get("panorama")
+        backdrop = 1 if (family == "panorama" and not row.get("panorama")) else 0
         # Prefer a complete study when a foreground-only selection fits equally well.
-        foreground = "foreground_slots" in row and row["picture_slots"] == row["foreground_slots"]
-        return (0 if n == items else 1 if n is None else 2, _clearance(row, reserve, frame),
-                abs((n or items) - items), fit, not direct, backdrop, -min(kept), -sum(kept),
-                abs(inputs - images) if images else 0, foreground)
+        foreground = 1 if ("foreground_slots" in row and row["picture_slots"] == row["foreground_slots"]) else 0
+        return (
+            no_photos,
+            clearance,
+            items_mismatch,
+            items_delta,
+            img_delta,
+            not direct,
+            backdrop,
+            -min(kept),
+            -sum(kept),
+            n_unlabelled,
+            fit,
+            foreground,
+        )
 
     matches = []
     for row in catalog:
         if excluded and _row_exclude_key(row) in excluded:
             continue
-        if role and not _matches_role(row, role):
+        if use_featured and "_method_order" in row and not row.get("featured"):
+            continue
+        if roles_filter and not _matches_role(row, roles_filter):
+            continue
+        if tone and not _matches_tone(row, tone):
             continue
         if method and row.get("method") != method:
             continue
@@ -1176,13 +1292,24 @@ def reference_candidates(catalog: list[dict], job: str, items: int, images: int 
     return out
 
 
+DEFAULT_SAMPLE_COUNT = 9
+_DEFAULT_SAMPLE = object()
+
+
+def _requires_transparent_foreground(row: dict) -> bool:
+    """Return True when a study requires an extra transparent cutout/foreground asset."""
+    cue = (row.get("cue") or "").lower()
+    return row.get("family") in ("breakout", "reveal") or "cutout" in cue or "foreground" in cue
+
+
 def sample_studio_studies(
     catalog: list[dict],
-    count: int = 3,
+    count: int = DEFAULT_SAMPLE_COUNT,
     *,
     images: int | None = None,
     family: str | None = None,
-    role: str | None = None,
+    role: str | Collection[str] | None = None,
+    tone: str | None = None,
     aspects=None,
     frame=None,
     reorder: bool = False,
@@ -1203,8 +1330,9 @@ def sample_studio_studies(
         raise ValueError("Supply picture aspects to allow reordering")
     if aspects is not None and images not in (None, len(aspects)):
         raise ValueError("Match the number of picture aspects to the image count")
-    if role is not None and role not in _PAGE_ROLES:
-        raise ValueError(f"Choose a page role from {', '.join(_PAGE_ROLES)}")
+    roles_filter = _normalize_roles(role)
+    if tone is not None and tone not in _SILHOUETTE_TONES:
+        raise ValueError(f"Choose a silhouette tone from {', '.join(_SILHOUETTE_TONES)}")
     _validate_reserve(reserve)
 
     excluded = {_canonical_handle_key(h) for h in exclude if h}
@@ -1226,7 +1354,9 @@ def sample_studio_studies(
     for r in raw_pool:
         if excluded and _row_exclude_key(r) in excluded:
             continue
-        if role and not _matches_role(r, role):
+        if roles_filter and not _matches_role(r, roles_filter):
+            continue
+        if tone and _study_tone(r) != tone:
             continue
         if family and r.get("family") != family:
             continue
@@ -1240,6 +1370,8 @@ def sample_studio_studies(
             return contour[1]
         return row.get("family") or row.get("job") or "other"
 
+    allow_specialized = any(rn in ("toc", "content") for rn in roles_filter)
+
     def is_eligible(row: dict) -> bool:
         if using_builtin:
             contour = _silhouette_contour(row)
@@ -1248,31 +1380,41 @@ def sample_studio_studies(
             if contour[1] == "folded-ribbon":
                 return False
             # Diagram/timeline hubs belong to --role toc/content, not generic cover/section draws.
-            if role not in ("toc", "content") and _is_builtin_studio(row) and row["page"] in _SPECIALIZED_SAMPLE_SKIP:
+            if not allow_specialized and _is_builtin_studio(row) and row["page"] in _SPECIALIZED_SAMPLE_SKIP:
                 return False
             if not family:
                 if row.get("family") in ("breakout", "reveal", "lettering") or row.get("job") == "device":
                     return False
                 if contour[1] in ("breakout-layer", "lettering-overlay", "focus-overlap"):
                     return False
-                if contour[1] == "diagram-hub" and role not in ("toc", "content"):
+                if contour[1] == "diagram-hub" and not allow_specialized:
                     return False
         return True
 
     eligible = [r for r in pool if is_eligible(r)]
 
-    # Build strict compatibility tiers — never fall back to rejected folded/specialized studies.
+    # Build compatibility tiers — vetted flexible multi-window panoramas compete in tier1 for single-photo
+    # queries so one native panorama cannot monopolize the pool; multi-photo adaptations remain in tier2.
     tier1: list[tuple[dict, dict | None, str | None]] = []
     tier2: list[tuple[dict, dict | None, str | None]] = []
-    open_max = 8 if role in ("cover", "ending", "toc") else 6
+    open_max = 8 if any(rn in ("cover", "ending", "toc") for rn in roles_filter) else 6
     for r in eligible:
         pw = _picture_windows(r) or 0
         pi = _photo_inputs(r, pw)
         flex = _is_flexible_study(r)
+        demote_cutout = not family and _requires_transparent_foreground(r)
+        primary_tier = tier2 if demote_cutout else tier1
         if aspects is not None:
             plan = catalog_picture_fit(r, aspects, frame=frame, reorder=reorder)
             if plan is not None:
-                tier1.append((r, plan, None))
+                primary_tier.append((r, plan, None))
+            elif flex and len(aspects) == 1 and pw > 1:
+                pano_plan = catalog_picture_fit(dict(r, panorama=True), aspects, frame=frame, reorder=reorder)
+                note = (
+                    f"flexible 1..{pw} study: use panorama=True (1 photo) or slot_groups=[[...], ...] "
+                    "for 1 photo"
+                )
+                primary_tier.append((r, pano_plan, note))
             elif flex and 1 <= len(aspects) <= pw:
                 note = (
                     f"flexible 1..{pw} study: use panorama=True (1 photo) or slot_groups=[[...], ...] "
@@ -1281,7 +1423,13 @@ def sample_studio_studies(
                 tier2.append((r, None, note))
         elif target_images is not None and target_images > 0:
             if pi == target_images:
-                tier1.append((r, None, None))
+                primary_tier.append((r, None, None))
+            elif flex and target_images == 1 and pw > 1:
+                note = (
+                    f"flexible 1..{pw} study: use panorama=True (1 photo) or slot_groups=[[...], ...] "
+                    "for 1 photo"
+                )
+                primary_tier.append((r, None, note))
             elif flex and 1 <= target_images <= pw:
                 note = (
                     f"flexible 1..{pw} study: use panorama=True (1 photo) or slot_groups=[[...], ...] "
@@ -1290,85 +1438,114 @@ def sample_studio_studies(
                 tier2.append((r, None, note))
         else:
             if 1 <= pi <= open_max:
-                tier1.append((r, None, None))
+                primary_tier.append((r, None, None))
             else:
                 tier2.append((r, None, None))
 
-    picked: list[tuple[dict, dict | None, str | None]] = []
+    picked_with_tier: list[tuple[int, tuple[dict, dict | None, str | None]]] = []
     picked_ids: set[int] = set()
     used_buckets: set[str] = set()
 
-    def _item_score(item: tuple[dict, dict | None, str | None]) -> tuple[int, float]:
+    prefer_linked_fx = bool(technique and technique in _PICTURE_STYLES and target_images != 0)
+
+    def _item_score(item: tuple[dict, dict | None, str | None]) -> tuple[int, int, float]:
         return (
             _clearance(item[0], reserve, frame),
+            0 if (not prefer_linked_fx or technique in _linked_treatments(item[0])) else 1,
             -(min(item[1]["box_retained"]) if item[1] else 0.0),
         )
 
     def _order_candidates(items: list[tuple[dict, dict | None, str | None]]) -> list[tuple[dict, dict | None, str | None]]:
-        # Respect --reserve clearance first, and prefer better aspect fit when --aspects is provided,
+        # Respect --reserve clearance, usable linked picture treatments, and aspect fit,
         # while shuffling ties so repeated runs stay fresh.
         shuffled = list(items)
         rng.shuffle(shuffled)
-        if reserve is None and aspects is None:
+        if reserve is None and aspects is None and not prefer_linked_fx:
             return shuffled
         return sorted(shuffled, key=_item_score)
 
-    def _take(item: tuple[dict, dict | None, str | None]) -> None:
-        picked.append(item)
+    def _take(tier_idx: int, item: tuple[dict, dict | None, str | None]) -> None:
+        picked_with_tier.append((tier_idx, item))
         picked_ids.add(id(item[0]))
         used_buckets.add(bucket_of(item[0]))
 
-    def pick_from(candidates: list[tuple[dict, dict | None, str | None]], *, unique_bucket: bool) -> None:
-        if len(picked) >= count or not candidates:
+    mix_tones = tone is None and count >= 2 and any(rn in ("cover", "section", "ending") for rn in roles_filter)
+
+    def pick_from(candidates: list[tuple[dict, dict | None, str | None]], *, tier_idx: int, unique_bucket: bool) -> None:
+        if len(picked_with_tier) >= count or not candidates:
             return
         remaining = [c for c in candidates if id(c[0]) not in picked_ids]
         if not remaining:
             return
         # For single-photo draws with >=2 picks (outside content-only mode), surface BOTH an unbroken
         # single-window opening and a multi-window aperture when both exist at the best clearance tier.
-        if unique_bucket and not picked and count >= 2 and target_images == 1 and role != "content":
+        if unique_bucket and not picked_with_tier and count >= 2 and target_images == 1 and roles_filter != ("content",):
             intact = _order_candidates([c for c in remaining if (_picture_windows(c[0]) or 0) == 1])
             segmented = _order_candidates([c for c in remaining if (_picture_windows(c[0]) or 0) > 1])
             if intact and segmented and _clearance(intact[0][0], reserve, frame) == _clearance(segmented[0][0], reserve, frame):
-                _take(intact[0])
-                seg_unseen = [c for c in segmented if bucket_of(c[0]) not in used_buckets]
-                _take(seg_unseen[0] if seg_unseen else segmented[0])
+                first_pick = intact[0]
+                _take(tier_idx, first_pick)
+                seg_pool = [c for c in segmented if bucket_of(c[0]) not in used_buckets] or segmented
+                if mix_tones and count == 2:
+                    first_tone = _study_tone(first_pick[0])
+                    alt_tone = [c for c in seg_pool if _study_tone(c[0]) != first_tone]
+                    if alt_tone:
+                        seg_pool = alt_tone
+                _take(tier_idx, seg_pool[0])
                 remaining = [c for c in remaining if id(c[0]) not in picked_ids]
-                if len(picked) >= count or not remaining:
+                if len(picked_with_tier) >= count or not remaining:
                     return
 
-        by_bucket: dict[str, list[tuple[dict, dict | None, str | None]]] = {}
+        # For cover/section/ending draws with no explicit --tone, surface at least one restrained
+        # architectural contour alongside an expressive one when both exist at the best clearance tier.
+        if unique_bucket and mix_tones:
+            seen_tones = {_study_tone(r) for _, (r, _, _) in picked_with_tier}
+            best_clear = min(_clearance(c[0], reserve, frame) for c in remaining)
+            for want_tone in ("restrained", "expressive"):
+                if len(picked_with_tier) >= count or want_tone in seen_tones:
+                    continue
+                tone_cands = _order_candidates([
+                    c for c in remaining
+                    if _study_tone(c[0]) == want_tone and _clearance(c[0], reserve, frame) == best_clear
+                ])
+                if not tone_cands:
+                    continue
+                unseen = [c for c in tone_cands if bucket_of(c[0]) not in used_buckets]
+                _take(tier_idx, unseen[0] if unseen else tone_cands[0])
+                seen_tones.add(want_tone)
+                remaining = [c for c in remaining if id(c[0]) not in picked_ids]
+                if not remaining:
+                    return
+
+        # Candidate-weighted bucket fill: iterate the shuffled candidate order directly so small
+        # buckets do not receive disproportionate fixed slots relative to larger visual pools.
         for item in _order_candidates(remaining):
-            bucket = bucket_of(item[0])
-            if unique_bucket and bucket in used_buckets:
-                continue
-            by_bucket.setdefault(bucket, []).append(item)
-        buckets = list(by_bucket)
-        rng.shuffle(buckets)
-        # Keep reserve-clear and higher-retention buckets ahead of colliding/lower-fit buckets.
-        if reserve is not None or aspects is not None:
-            buckets.sort(key=lambda b: (_clearance(by_bucket[b][0][0], reserve, frame),
-                                        -round(min(by_bucket[b][0][1]["box_retained"]), 2)
-                                        if by_bucket[b][0][1] else 0.0))
-        while len(picked) < count and buckets:
-            next_buckets: list[str] = []
-            for bucket in buckets:
-                if len(picked) >= count:
-                    break
-                items_in_bucket = by_bucket[bucket]
-                _take(items_in_bucket.pop(0))
-                if not unique_bucket and items_in_bucket:
-                    next_buckets.append(bucket)
-            if unique_bucket:
+            if len(picked_with_tier) >= count:
                 break
-            buckets = next_buckets
+            if id(item[0]) in picked_ids:
+                continue
+            if unique_bucket and bucket_of(item[0]) in used_buckets:
+                continue
+            _take(tier_idx, item)
 
     # Exhaust exact-match tier1 completely before dipping into flexible-adaptation tier2.
-    pick_from(tier1, unique_bucket=True)
-    pick_from(tier1, unique_bucket=False)
-    pick_from(tier2, unique_bucket=True)
-    pick_from(tier2, unique_bucket=False)
-    return picked
+    pick_from(tier1, tier_idx=0, unique_bucket=True)
+    pick_from(tier1, tier_idx=0, unique_bucket=False)
+    pick_from(tier2, tier_idx=1, unique_bucket=True)
+    pick_from(tier2, tier_idx=1, unique_bucket=False)
+
+    # Shuffle presentation order within equal rank tiers so no structural category pins slot #1.
+    rng.shuffle(picked_with_tier)
+    if reserve is None and aspects is None and not prefer_linked_fx:
+        picked_with_tier.sort(key=lambda pair: pair[0])
+    else:
+        picked_with_tier.sort(key=lambda pair: (
+            pair[0],
+            _clearance(pair[1][0], reserve, frame),
+            0 if (not prefer_linked_fx or technique in _linked_treatments(pair[1][0])) else 1,
+            -round(min(pair[1][1]["box_retained"]), 2) if pair[1][1] else 0.0,
+        ))
+    return [item for _, item in picked_with_tier]
 
 
 def read_catalog(path: Path, *, absolute: bool = False) -> list[dict]:
@@ -1422,7 +1599,7 @@ def read_catalog(path: Path, *, absolute: bool = False) -> list[dict]:
         row.setdefault("items", None)
         # Method and built-in origin flags belong to shipped files only, never same-named overrides.
         for key in ("_method_order", "_method_guide", "method", "study_group", "study_id",
-                    "boundary_case", "foreground_slots", "_builtin_studio", "_builtin_creative",
+                    "featured", "boundary_case", "foreground_slots", "_builtin_studio", "_builtin_creative",
                     "_builtin_business", "_sampled"):
             row.pop(key, None)
         row["catalog"] = str(resolved) if absolute else path.name
@@ -1737,17 +1914,23 @@ def _parse_aspects(groups: list[list[str]]) -> list[float]:
     return aspects
 
 
+def _validate_preview_path(path: Path) -> None:
+    """Validate preview output path before printing JSON or rasterizing."""
+    from svg_write_guard import reject_svg_symlinks
+
+    reject_svg_symlinks(path)
+    if path.suffix.lower() not in (".svg", ".png") or path.exists():
+        raise ValueError("Choose a new .svg or .png preview path")
+
+
 def _preview(path, rows, frame):
     """Sketch only study geometry. Never read pictures, slide copy or private banks."""
     from tempfile import TemporaryDirectory
     from xml.etree import ElementTree as ET
 
     from svg_slide import Rect, _contour
-    from svg_write_guard import reject_svg_symlinks
 
-    reject_svg_symlinks(path)
-    if path.suffix.lower() not in (".svg", ".png") or path.exists():
-        raise ValueError("Choose a new .svg or .png preview path")
+    _validate_preview_path(path)
     if not rows:
         print("No matching studies. Preview skipped. Use the job guidance or broaden the query.", file=sys.stderr)
         return
@@ -1797,7 +1980,16 @@ def _preview(path, rows, frame):
 
         with TemporaryDirectory() as temp:
             out = Path(temp) / "preview.png"
-            _render_png(payload, out, (width, height), 2 if len(rows) == 1 else 1, None)
+            try:
+                _render_png(payload, out, (width, height), 2 if len(rows) == 1 else 1, None)
+            except RuntimeError as exc:
+                if "Install rsvg-convert or cairosvg" in str(exc):
+                    raise RuntimeError(
+                        f"PNG preview rasterizer unavailable ({exc}). "
+                        "Use --preview <file>.svg, omit --preview on non-vision hosts, "
+                        "or install rsvg-convert / cairosvg."
+                    ) from exc
+                raise RuntimeError(f"PNG preview rendering failed: {exc}") from exc
             payload = out.read_bytes()
     with path.open("xb") as stream:
         stream.write(payload)
@@ -1808,7 +2000,7 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[2])
     parser.add_argument("--project", type=Path, help=argparse.SUPPRESS)  # Accepted by older authoring scripts.
-    mode = parser.add_mutually_exclusive_group(required=True)
+    mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--job", choices=tuple(RECIPES), action="append")
     mode.add_argument("--page", type=str,
                       help="Scale one catalog study to --frame (page number with --catalog, or a handle like studio:101 / C031)")
@@ -1838,60 +2030,89 @@ def main(argv: list[str] | None = None) -> int:
                         help="Output coordinates, e.g. 64 80 1152 520 in slide units or 0 0 1 1 for fractions")
     parser.add_argument("--gap", type=float,
                         help="Job layout gutter in frame units (default 16, or 0 inside the unit square)")
-    parser.add_argument("--sample", nargs="?", const=3, type=int, metavar="N",
-                        help="Sample N diverse sculpted silhouettes across distinct contour buckets (default 3)")
-    parser.add_argument("--role", choices=_PAGE_ROLES,
-                        help="Filter studies by natural slide role (cover, toc, section, content, ending)")
+    parser.add_argument("--sample", nargs="?", const=_DEFAULT_SAMPLE, type=int, metavar="N",
+                        help=f"Sample N diverse sculpted silhouettes across distinct contour buckets (default {DEFAULT_SAMPLE_COUNT}, 3x3 preview)")
+    parser.add_argument("--role", choices=_PAGE_ROLES, action="append",
+                        help="Filter studies by natural slide role (cover, toc, section, content, ending); repeatable")
+    parser.add_argument("--tone", choices=_SILHOUETTE_TONES,
+                        help="Filter silhouettes by visual register (restrained or expressive)")
     parser.add_argument("--exclude", action="append", nargs="+", metavar="HANDLE",
                         help="Exclude already-used study handles (e.g. studio:67, studio:258, C034) from results")
     parser.add_argument("--seed", type=int,
                         help="Optional RNG seed for reproducible --sample selection")
+    parser.add_argument("--all", action="store_true",
+                        help="Include non-featured long-tail text/grid studies in --job recommendations")
     args = parser.parse_args(expand_rect_args(argv, "--reserve"))
     try:
+        if not (args.job or args.page is not None or args.list or args.methods):
+            if args.sample is not None:
+                args.list = True
+            else:
+                raise ValueError("Choose a mode: --job, --page, --list, --methods, or --sample")
+        roles = _normalize_roles(args.role)
         excluded = _parse_excludes(args.exclude)
+        if args.all and (not args.job or args.no_local):
+            raise ValueError("Use --all with --job to include non-featured long-tail studies")
         if args.seed is not None and args.sample is None:
             raise ValueError("Use --seed with --sample")
-        if args.role is not None and (args.page is not None or args.methods or args.no_local or args.group or (args.list and args.method)):
-            raise ValueError("Use --role with --job or --list (optionally with --sample, --family, --images)")
+        if args.tone is not None and (args.page is not None or args.methods or args.no_local or args.method or args.group):
+            raise ValueError("Use --tone with --job, --sample, or --list (without --method/--group/--no-local)")
+        if roles and (args.page is not None or args.methods or args.no_local or args.group or (args.list and args.method)):
+            raise ValueError("Use --role with --job, --sample, or --list (without --method/--group)")
         if args.sample is not None:
-            if args.sample < 1:
+            if args.sample is not _DEFAULT_SAMPLE and args.sample < 1:
                 raise ValueError("Choose a positive integer for --sample")
             if args.page is not None or args.methods or args.no_local or args.group or args.method:
-                raise ValueError("Use --sample with --job or --list without --method (optionally with --role, --family, --images, --exclude)")
+                raise ValueError("Use --sample with --job or --list without --method (optionally with --role, --tone, --family, --images, --aspects, --reserve, --exclude)")
         if excluded and not (args.job or args.list):
             raise ValueError("Use --exclude with --job or --list")
         if args.preview and (args.methods or args.no_local):
             raise ValueError("Use --preview with --page, --job, or a filtered/sampled --list")
-        if args.preview and args.list and not (args.family or args.method or args.group or args.role or args.sample is not None):
-            raise ValueError("Filter --list with --family, --method, --group, --role or --sample before rendering --preview")
+        if args.preview and args.list and not (args.family or args.method or args.group or roles or args.tone or args.sample is not None):
+            raise ValueError("Filter --list with --family, --method, --group, --role, --tone or --sample before rendering --preview")
         if args.group and not args.list:
             raise ValueError("Use --group with --list")
         if (args.family or args.method) and (args.no_local or args.page is not None or args.methods):
             raise ValueError("Use --family or --method with --list or a --job that searches studies")
         if args.list or args.methods:
-            disallowed = [args.items, args.aspects, args.frame, args.gap, args.reserve, args.technique]
-            if not (args.list and args.sample is not None):
-                disallowed.append(args.images)
-            if args.no_local or args.reorder or any(v is not None for v in disallowed):
-                raise ValueError("Use study filters when browsing, or --job for a material query")
+            if args.list and args.sample is not None:
+                if args.no_local or args.items is not None or args.gap is not None:
+                    raise ValueError("Use --job with --items/--gap, or study filters with --sample")
+                if args.reorder and not args.aspects:
+                    raise ValueError("Use --reorder with --aspects for unordered pictures")
+                if args.aspects:
+                    args.aspects = _parse_aspects(args.aspects)
+                    if args.images not in (None, len(args.aspects)):
+                        raise ValueError("Supply one --aspects value per picture (--images)")
+                    args.images = len(args.aspects)
+            else:
+                disallowed = [args.items, args.aspects, args.frame, args.gap, args.reserve, args.technique]
+                if args.methods or args.method or args.group:
+                    disallowed.append(args.images)
+                if args.no_local or args.reorder or any(v is not None for v in disallowed):
+                    raise ValueError("Use study filters when browsing, or --job/--sample for material queries")
+                if args.images is not None and args.images < 0:
+                    raise ValueError("Use a nonnegative photo count for --images")
             catalog = load_study(args.catalog, cli=True) if args.catalog else _load_discovered_catalogs()
             if args.methods or args.method:
                 filtered_catalog = [r for r in catalog if not excluded or _row_exclude_key(r) not in excluded]
                 entries = browse_methods(filtered_catalog, args.method)
                 preview_source = filtered_catalog
             elif args.sample is not None:
+                sample_count = DEFAULT_SAMPLE_COUNT if args.sample is _DEFAULT_SAMPLE else args.sample
                 sampled_items = sample_studio_studies(
-                    catalog, args.sample, images=args.images, family=args.family, role=args.role,
-                    exclude=excluded, seed=args.seed,
+                    catalog, sample_count, images=args.images, family=args.family, role=roles or None,
+                    tone=args.tone, aspects=args.aspects, frame=args.frame, reorder=args.reorder,
+                    reserve=args.reserve, technique=args.technique, exclude=excluded, seed=args.seed,
                 )
                 entries = []
                 for r, plan, adapt in sampled_items:
                     entry = dict(
                         catalog=r["catalog"], page=r["page"], job=r["job"], items=r["items"],
-                        picture_windows=_picture_windows(r), layout=_layout_summary(r, None),
+                        picture_windows=_picture_windows(r), layout=_layout_summary(r, args.frame),
                         **_study_info(r),
                     )
-                    framing = _row_framing(r)
+                    framing = _row_framing(r, args.frame, args.aspects)
                     if framing:
                         entry["framing"] = framing
                     if plan:
@@ -1904,19 +2125,34 @@ def main(argv: list[str] | None = None) -> int:
                 if args.group:
                     catalog = sorted((r for r in catalog if r.get("study_group") == args.group),
                                      key=lambda r: r["_method_order"])
+
+                def _matches_list_images(row: dict) -> bool:
+                    if args.images is None:
+                        return True
+                    pw = _picture_windows(row) or 0
+                    pi = _photo_inputs(row, pw)
+                    if args.images == 0:
+                        return pi == 0
+                    return pi == args.images or (_is_flexible_study(row) and 1 <= args.images <= pw)
+
                 matched_rows = [
                     r for r in catalog
                     if (not args.family or r.get("family") == args.family)
-                    and (not args.role or _matches_role(r, args.role))
+                    and (not roles or _matches_role(r, roles))
+                    and (not args.tone or _study_tone(r) == args.tone)
+                    and _matches_list_images(r)
                     and (not excluded or _row_exclude_key(r) not in excluded)
                 ]
-                if args.role:
+                if roles:
                     # Place curated role-tagged silhouettes ahead of uncurated content fallbacks.
                     matched_rows.sort(key=lambda r: (0 if _study_roles(r) is not None else 1))
                 entries = [dict(catalog=r["catalog"], page=r["page"], job=r["job"], items=r["items"],
                                 picture_windows=_picture_windows(r), **_study_info(r))
                            for r in matched_rows]
                 preview_source = matched_rows
+            if args.preview:
+                _validate_preview_path(args.preview)
+            print(json.dumps(entries, ensure_ascii=False, separators=(",", ":")))
             if args.preview:
                 if args.sample is not None:
                     preview_rows = [dict(r, _sampled=True) for r in preview_source]
@@ -1925,12 +2161,12 @@ def main(argv: list[str] | None = None) -> int:
                     all_rows = [lookup[e["catalog"], e["page"]] for e in entries]
                     if len(all_rows) > 18:
                         print(
-                            f"Preview limited to first 18 of {len(all_rows)} studies; use --sample 3 or narrow filters.",
+                            f"Preview limited to first 18 of {len(all_rows)} studies; "
+                            f"use --sample {DEFAULT_SAMPLE_COUNT} or narrow filters.",
                             file=sys.stderr,
                         )
                     preview_rows = all_rows[:18]
-                _preview(args.preview, preview_rows, None)
-            print(json.dumps(entries, ensure_ascii=False, separators=(",", ":")))
+                _preview(args.preview, preview_rows, args.frame)
             return 0
         if args.reorder and not args.aspects:
             raise ValueError("Use --reorder with --aspects for unordered pictures")
@@ -1972,8 +2208,10 @@ def main(argv: list[str] | None = None) -> int:
                     selected = {f"picture-{i}": physical[f"picture-{i}"] for i in result["picture_slots"]}
                     result["binding"]["crops"] = panorama_crops(selected, (args.aspects[0], 1))
             if args.preview:
-                _preview(args.preview, [row], args.frame)
+                _validate_preview_path(args.preview)
             print(json.dumps(result))
+            if args.preview:
+                _preview(args.preview, [row], args.frame)
             return 0
         if args.items is None:
             raise ValueError("Provide --items with --job")
@@ -1990,7 +2228,8 @@ def main(argv: list[str] | None = None) -> int:
                 option["references"] = reference_candidates(
                     catalog, option["job"], args.items, args.images, reserve=args.reserve,
                     technique=args.technique, aspects=args.aspects, frame=args.frame, reorder=args.reorder,
-                    family=args.family, method=args.method, role=args.role, exclude=excluded,
+                    family=args.family, method=args.method, role=roles or None, tone=args.tone,
+                    exclude=excluded, featured_only=not args.all,
                 )
             all_ref_keys = {
                 key
@@ -1999,9 +2238,14 @@ def main(argv: list[str] | None = None) -> int:
                 if (key := _row_exclude_key(r))
             }
             if args.sample is not None:
+                sample_count = (
+                    max(1, DEFAULT_SAMPLE_COUNT - len(all_ref_keys))
+                    if args.sample is _DEFAULT_SAMPLE
+                    else args.sample
+                )
                 sampled_items = sample_studio_studies(
-                    catalog, args.sample, images=args.images, family=args.family, role=args.role,
-                    aspects=args.aspects, frame=args.frame, reorder=args.reorder,
+                    catalog, sample_count, images=args.images, family=args.family, role=roles or None,
+                    tone=args.tone, aspects=args.aspects, frame=args.frame, reorder=args.reorder,
                     reserve=args.reserve, technique=args.technique,
                     exclude=excluded | all_ref_keys, seed=args.seed,
                 )
@@ -2044,6 +2288,9 @@ def main(argv: list[str] | None = None) -> int:
             for option in options:
                 option["boxes"] = composition_regions(option["job"], args.items, args.frame, gap=args.gap)
         if args.preview:
+            _validate_preview_path(args.preview)
+        print(json.dumps(options, ensure_ascii=False, separators=(",", ":")))
+        if args.preview:
             lookup = {(r["catalog"], r["page"]): r for r in catalog}
             rows = []
             seen_preview: set[tuple[str | None, int]] = set()
@@ -2058,7 +2305,6 @@ def main(argv: list[str] | None = None) -> int:
                         base_row = _for_inputs(lookup[ident], args.images)
                         rows.append(dict(base_row, _sampled=True) if is_sampled else base_row)
             _preview(args.preview, rows, args.frame)
-        print(json.dumps(options, ensure_ascii=False, separators=(",", ":")))
         return 0
     except _CATALOG_ERRORS as exc:
         print(f"Composition recall failed: {exc}", file=sys.stderr)
