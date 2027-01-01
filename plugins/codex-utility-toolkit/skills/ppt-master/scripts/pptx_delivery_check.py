@@ -43,11 +43,20 @@ configure_utf8_stdio()
 
 from beautify_identity import extract_identity  # noqa: E402
 from delivery_artifacts import file_sha256, utc_timestamp, write_atomic_json  # noqa: E402
+from font_assets import get_cached_font_path  # noqa: E402
+from font_resolver import resolve_font_face  # noqa: E402
+from font_subsetting import (  # noqa: E402
+    FontSubsettingUnavailableError,
+    collect_font_usage,
+    font_codepoints,
+    theme_font_map,
+)
 from pptx_delivery import compact_report, issue as _issue  # noqa: E402
 from pptx_delivery.odp import check_odp  # noqa: E402
-from pptx_delivery.parts import relationship_inventory, xml_and_font_inventory  # noqa: E402
+from pptx_delivery.parts import embedded_font_inventory, relationship_inventory, xml_and_font_inventory  # noqa: E402
 from pptx_delivery.pdf import check_pdf  # noqa: E402
 from pptx_delivery.slides import slide_typography  # noqa: E402
+from pptx_embedded_fonts import FONT_EMBED_MODES, curated_font_slot, embedded_font_slots  # noqa: E402
 from pptx_ooxml.ooxml import NS, XLSX_CONTENT_TYPE  # noqa: E402
 from pptx_ooxml.package import unused_slide_relationship_problems  # noqa: E402
 from pptx_ooxml.slideshow import custom_show_problems  # noqa: E402
@@ -65,6 +74,7 @@ from pptx_to_svg.color_resolver import ColorPalette  # noqa: E402
 from pptx_to_svg.ooxml_loader import (  # noqa: E402
     OoxmlPackage,
     SlideRef,
+    inherited_shape_visibility,
     parse_ooxml_boolean,
 )
 from pptx_transitions import (  # noqa: E402
@@ -74,6 +84,7 @@ from pptx_transitions import (  # noqa: E402
     validate_slide_transition_xml,
 )
 from svg_to_pptx.drawingml.utils import PPT_SAFE_FONTS  # noqa: E402
+from svg_to_pptx.text_outline import _is_default_ignorable  # noqa: E402
 from typography_summary import format_typography, summarize_typography  # noqa: E402
 
 
@@ -406,6 +417,99 @@ def _unsafe_font_faces(faces: list[str]) -> list[str]:
     return unsafe
 
 
+def _font_usage_by_page(package: OoxmlPackage, slots: dict) -> dict:
+    """Reuse the exporter's run collector for each visible part in presentation order."""
+    themes = {}
+    inherited = {}
+    usage = defaultdict(lambda: defaultdict(set))
+    for slide in package.iter_slides():
+        theme = package.resolve_theme(slide.master)
+        theme_path = theme.path if theme else None
+        if theme_path not in themes:
+            themes[theme_path] = theme_font_map(package.zip.read(theme_path)) if theme else {}
+        parts = [slide.part.path]
+        for part, visible in zip((slide.layout, slide.master), inherited_shape_visibility(slide)):
+            if part and visible:
+                parts.append(part.path)
+        parts.extend(
+            rel["target"] for rel in slide.part.rels.values()
+            if not rel.get("external") and rel["type"].endswith(("/chart", "/chartEx"))
+        )
+        for path in parts:
+            runs = inherited.get((path, theme_path))
+            if runs is None:
+                runs = collect_font_usage(package.zip.read(path), themes[theme_path], reserve_numbers=False)
+                if path != slide.part.path:
+                    inherited[path, theme_path] = runs
+            for (family, bold, italic), codes in runs.items():
+                key = family.casefold(), bold, italic
+                if key not in slots:
+                    resolved = curated_font_slot(family, bold, italic)
+                    if not resolved:
+                        continue
+                    key = resolved[0].casefold(), resolved[1], resolved[2]
+                if key in slots:
+                    usage[key][slide.index].update(codes)
+    return usage
+
+
+def _check_font_coverage(package: OoxmlPackage, errors: list, advisories: list) -> None:
+    """Block only when a verified catalog source proves that the embedded face lost a character."""
+    listing = package.presentation.xml.find("p:embeddedFontLst", NS)
+    if listing is None or any(item["code"].startswith("font_") for item in errors):
+        return
+    slots = embedded_font_slots(listing)
+    sources = {}
+    try:
+        usage = _font_usage_by_page(package, slots)
+    except (KeyError, RuntimeError, ValueError, ET.ParseError) as exc:
+        advisories.append(_issue("font_coverage_unavailable", f"Cannot resolve font usage: {exc}."))
+        return
+    for key, pages in usage.items():
+        family, style, rid = slots[key]
+        part = package.presentation.resolve_rel(rid)
+        if not part:
+            continue
+        try:
+            embedded = font_codepoints(package.zip.read(part))
+        except FontSubsettingUnavailableError:
+            advisories.append(_issue("font_coverage_unavailable", "Install fontTools to check embedded glyphs."))
+            return
+        if embedded is None:
+            advisories.append(_issue(
+                "font_coverage_unavailable", f"Cannot read the embedded cmap for {family} ({style}).",
+                family=family, slot=style, part=part,
+            ))
+            continue
+        missing = {
+            cp for cp in set().union(*pages.values()) - embedded
+            if not chr(cp).isspace() and unicodedata.category(chr(cp)) != "Cc"
+            and not _is_default_ignorable(chr(cp)) and cp not in (0x034F, 0x180F)
+        }
+        if not missing:
+            continue
+        _, bold, italic = key
+        face = resolve_font_face(family, 700 if bold else None, italic=italic)
+        if face.availability == "curated-ofl" and face.catalog_id not in sources:
+            path = get_cached_font_path(face.catalog_id, allow_download=False)
+            sources[face.catalog_id] = font_codepoints(path) if path else None
+        source = sources.get(face.catalog_id)
+        lost = missing.intersection(source or ())
+        fallback = "Source font lacks these characters" if source is not None else "Source coverage unverified"
+        for codes, target, code, reason in (
+            (lost, errors, "embedded_font_missing_glyph", "Present in the source font. Rebuild the embedded font"),
+            (missing - lost, advisories, "font_glyph_coverage", f"{fallback}. Font fallback may occur"),
+        ):
+            if not codes:
+                continue
+            affected = [page for page, used in pages.items() if not codes.isdisjoint(used)]
+            sample = "".join(map(chr, sorted(codes)[:8]))
+            target.append(_issue(
+                code, f"{family} ({style}) missing {len(codes)} glyph(s) on slide(s) {affected}: {sample}. {reason}.",
+                family=family, slot=style, part=part, pages=affected, count=len(codes), sample=sample,
+            ))
+
+
 def _animation_metrics(root: ET.Element, index: int) -> dict[str, int]:
     """Count slide-local targets and clicks in just one active timing branch."""
     if root.find("p:timing", NS) is None and root.find(".//p:timing", NS) is not None:
@@ -464,6 +568,7 @@ def _slide_palette(
 def _slide_summary(
     path: Path,
     errors: list[dict[str, object]],
+    advisories: list[dict[str, object]],
     pdf_slides: list[ET.Element] | None = None,
     pdf_palettes: list[ColorPalette | None] | None = None,
 ) -> tuple[int, list[dict[str, object]], dict, dict]:
@@ -501,6 +606,7 @@ def _slide_summary(
                 raise RuntimeError("PPTX package closed during slide audit")
             if package.presentation is None:
                 raise RuntimeError("PPTX package has no presentation part")
+            _check_font_coverage(package, errors, advisories)
             slide_roster = package.presentation.xml.find(
                 f"{{{PRESENTATION_NS}}}sldIdLst"
             )
@@ -987,6 +1093,9 @@ def audit_pptx_delivery(
             if not isinstance(fonts, dict):
                 raise AssertionError("delivery report fonts container is invalid")
             fonts["embedded_parts"] = embedded_fonts
+            summary = embedded_font_inventory(archive, embedded_fonts, errors)
+            if summary:
+                fonts["embedded"] = summary
             fonts["declared"] = declared_fonts
 
             unsafe_members = _archive_member_problems(infos)
@@ -1084,9 +1193,13 @@ def audit_pptx_delivery(
         if not isinstance(declared_fonts, dict):
             declared_fonts = {}
         fonts["theme"] = theme_fonts
-        unsafe_faces = _unsafe_font_faces(
-            _font_faces_for_advisory(theme_fonts, declared_fonts)
-        )
+        portable = set()
+        if not any(item["code"].startswith("font_") for item in errors):
+            portable.update(face.casefold() for face in fonts.get("embedded", {}).get("families", []))
+        unsafe_faces = _unsafe_font_faces([
+            face for face in _font_faces_for_advisory(theme_fonts, declared_fonts)
+            if face.casefold() not in portable
+        ])
         fonts["portability_advisory_faces"] = unsafe_faces
         if unsafe_faces:
             advisories.append(
@@ -1104,7 +1217,7 @@ def audit_pptx_delivery(
     pdf_slides = [] if pdf is not None else None
     pdf_palettes: list[ColorPalette | None] | None = [] if pdf is not None else None
     slide_count, hidden_slides, motion, typography = _slide_summary(
-        pptx_path, errors, pdf_slides, pdf_palettes,
+        pptx_path, errors, advisories, pdf_slides, pdf_palettes,
     )
     report["typography"] = typography
     _animation_advisories(motion, slide_count, advisories)
@@ -1178,6 +1291,32 @@ def _input_hashes(inputs: dict[str, Path]) -> dict[str, str | None]:
     return hashes
 
 
+def _font_receipt(inputs: dict[str, Path], hashes: dict, summary: dict) -> dict:
+    """Bind the actual embedded bytes to the export mode, which EOT cannot distinguish."""
+    result = {}
+    if "embedded_fonts" in summary:
+        result["embedded_fonts"] = summary["embedded_fonts"]
+    source = inputs.get("source_report")
+    draft_meta = inputs["pptx"].with_name("draft_meta.json")
+    if not source and (inputs["pptx"].name != "draft.pptx" or draft_meta.is_symlink() or not draft_meta.is_file()):
+        return result
+    try:
+        data = json.loads((source or draft_meta).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return result  # Failed source reconciliation still needs a receipt.
+    if not isinstance(data, dict) or (not source and data.get("draft_sha256") != hashes["pptx"]):
+        return result
+    options = data.get("build_options")
+    if isinstance(options, dict) and options.get("font_embed") in FONT_EMBED_MODES:
+        result["font_embed"] = options["font_embed"]
+    warnings = data.get("warning_summaries", [])
+    if isinstance(warnings, list):
+        problems = [item for item in warnings if isinstance(item, str) and item.startswith("font_embedding=")]
+        if problems:
+            result["font_warnings"] = problems
+    return result
+
+
 def _write_receipt(
     target: Path, inputs: dict[str, Path], hashes: dict, summary: dict,
 ) -> None:
@@ -1185,6 +1324,7 @@ def _write_receipt(
     destination = target.parent.resolve() / target.name
     if any(path.resolve() == destination for path in inputs.values()):
         raise ValueError("Choose a --receipt-out path separate from all checked files.")
+    fonts = _font_receipt(inputs, hashes, summary)
     if hashes != _input_hashes(inputs) or (
         hashes["pptx"] is None and summary["status"] != "failed"
     ):
@@ -1203,6 +1343,7 @@ def _write_receipt(
         "pdf_checked": checks["pdf"]["status"] != "skipped",
         "odp_checked": "odp" in checks and checks["odp"]["status"] != "skipped",
         "typography": summary["typography"],
+        **fonts,
         "checked_at": utc_timestamp(),
     })
 

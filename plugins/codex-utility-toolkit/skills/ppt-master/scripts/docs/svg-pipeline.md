@@ -277,7 +277,7 @@ python3 skills/ppt-master/scripts/composition_recall.py --catalog studio.regions
 python3 skills/ppt-master/scripts/photo_layout_demo.py --layout study --catalog studio.regions.json --page 380 --auto-slots --text 2 64 "Dusk" coast.jpg
 ```
 
-- `--role cover|toc|section|content|ending` (repeatable, matching `data-pptx-page-role`; breathing/quote pause slides draw from `section` or `ending`) filters `--list`, `--sample`, and `--job` queries by each study's natural structural role (`roles`). Optional `--tone restrained|expressive` narrows silhouettes by visual register (`restrained` architectural/geometric contours for formal/executive topics vs `expressive` organic/sculpted shapes for cultural/creative decks) across `--sample`, `--list`, and `--job` (including formal `references`, where `restrained` filters out `expressive` silhouettes while keeping neutral data layouts). `--sample [N]` (default `3`, optional `--seed` for tests; auto-infers `--list` when no other mode is given; accepts `--images`, `--aspects`, `--reorder`, `--reserve`, `--technique`, `--frame`, and `--exclude`) draws up to `N` sculpted silhouettes from shipped `studio` studies plus curated `creative`/`business` gems (`C003`, `C007`, `C014`, `C016`, `C022`, `C030`, `C044`, `C053`, `C063`, `C099`, `B201`, `B450`, `B485`, `B506`, `B527`) across distinct contour buckets (`lattice`, `organic-aperture`, `arch-capsule`, `sweeping-curve`, `geometric-slanted`) while holding `folded-ribbon` panels out of the default surprise pool (returning fewer than `N` if exhausted rather than padding). Vetted `flexible` multi-window studies compete in tier 1 on single-photo draws via continuous panorama binding, bucket fill weights candidates directly rather than pinning small buckets, and presentation order shuffles within equal rank tiers so no single silhouette pins slot 1. Without `--tone`, `cover`/`section`/`ending` draws of `N >= 2` automatically surface both a `restrained` and an `expressive` silhouette when available at the best clearance tier. Unfiltered `--list --role` previews cap at 18 curated-first tiles with a stderr note. For single-photo draws outside content-only mode, `--sample` surfaces both an unbroken single-window opening and multi-window apertures when available at the best clearance tier. With `--job`, it appends a disjoint `sampled` list honoring `--role`, `--tone`, `--aspects`, `--reserve`, `--technique` and `--exclude` (also supported on `--list` / `--list --method`; equivalent handles like `C34`, `C034`, `creative:34` normalize together). Pass `--exclude` only when you want fresh variation rather than reusing one contour for series continuity.
+- `--role cover|toc|section|content|ending` (repeatable, matching `data-pptx-page-role`; breathing/quote pause slides draw from `section` or `ending`) filters `--list`, `--sample`, and `--job` queries by each study's natural structural role (`roles`). Optional `--tone restrained|expressive` narrows silhouettes by visual register (`restrained` architectural/geometric contours for formal/executive topics vs `expressive` organic/sculpted shapes for cultural/creative decks) across `--sample`, `--list`, and `--job` (including formal `references`, where `restrained` filters out `expressive` silhouettes while keeping neutral data layouts). `--sample [N]` (default `9` for a standalone sample, or `max(1, 9 - reference_count)` with `--job`, optional `--seed` for tests; auto-infers `--list` when no other mode is given; accepts `--images`, `--aspects`, `--reorder`, `--reserve`, `--technique`, `--frame`, and `--exclude`) draws up to `N` sculpted silhouettes from shipped `studio` studies plus curated `creative`/`business` gems (`C003`, `C007`, `C014`, `C016`, `C022`, `C030`, `C044`, `C053`, `C063`, `C099`, `B201`, `B450`, `B485`, `B506`, `B527`) across distinct contour buckets (`lattice`, `organic-aperture`, `arch-capsule`, `sweeping-curve`, `geometric-slanted`) while holding `folded-ribbon` panels out of the default surprise pool (returning fewer than `N` if exhausted rather than padding). Vetted `flexible` multi-window studies compete in tier 1 on single-photo draws via continuous panorama binding, bucket fill weights candidates directly rather than pinning small buckets, and presentation order shuffles within equal rank tiers so no single silhouette pins slot 1. Without `--tone`, `cover`/`section`/`ending` draws of `N >= 2` automatically surface both a `restrained` and an `expressive` silhouette when available at the best clearance tier. Unfiltered `--list --role` previews cap at 18 curated-first tiles with a stderr note. For single-photo draws outside content-only mode, `--sample` surfaces both an unbroken single-window opening and multi-window apertures when available at the best clearance tier. With `--job`, it appends a disjoint `sampled` list honoring `--role`, `--tone`, `--aspects`, `--reserve`, `--technique` and `--exclude` (also supported on `--list` / `--list --method`; equivalent handles like `C34`, `C034`, `creative:34` normalize together). Pass `--exclude` only when you want fresh variation rather than reusing one contour for series continuity.
 - Shortlisted and sampled studies include a compact objective `framing` summary (`windows`, `span_ar`, `slot_ar`, `coverage`, `center` [`"open"`/`"gap"`], and `pan_axis` when a single aspect is supplied) plus descriptive `contour` tags (printed on `--preview` tiles), `tone` (`"restrained"` or `"expressive"`), `roles`, `flexible: true` on vetted `1..W` multi-window studies, and `caution` notes on folded/warped ribbon studies (`studio:307`, `165`, `397`, `159`, `331`, `337`). `--reserve` tests actual clip-contour intersection when a clipped picture's bounding box overlaps the reserved copy zone.
 - `--preview` writes the selected geometry in result order to a new SVG or PNG. PNG uses rsvg-convert or CairoSVG. Color bars mark copy positions. Rebuild lettering, props, foreground cutouts, masks and motion for the new content.
 - Optional `family` groups related compositions. The `cue` describes what to notice. Use these as design references only. `images` counts embedded image objects, `picture_windows` counts main windows and `photo_inputs` counts files to supply.
@@ -301,6 +301,42 @@ One focal point applies to the whole panorama. Editing a window's `.box` before 
 Use `ids` for one animation target per window. Check that the new subject clears the seams.
 For an inward-curving photo wall with a variable number of pictures, let the rows adapt to the available views with
 `g.photos(*box, files, layout="wall", bend=.48, gap=6)`.
+
+### Motion studies and rotating photos
+
+```text
+python3 skills/ppt-master/scripts/composition_recall.py --motion {carousel,focus-swap,orbit}
+    [--images N] [--family FAMILY] [--role ROLE]... [--tone {restrained,expressive}]
+    [--exclude HANDLE ...] [--catalog FILE] [--preview NEW.svg|NEW.png]
+```
+
+`--motion` is a separate lookup mode. It returns a JSON list of tagged studies, including `asset_needs`, `photo_inputs`, original picture numbers in `main_slots`, the default `active_slot`, and `tool_hint`. Repeat `--role` for multiple roles. `--images` counts the files for the full study. Motion tags do not affect ordinary job ranking, listing or sampling.
+
+Catalog rows may set `motion`, e.g. `{"kind":"focus-swap","main_slots":[1,2],"active_slot":1}`. Use a listed kind. Optional `main_slots` selects at least two main windows in reading order. The default includes all main windows. Optional `active_slot` defaults to the first selected window.
+
+| Intent | Study | Main slots in reading order | Default focus | Inputs |
+|---|---|---|---|---|
+| `carousel` | `studio:391` | 1, 2, 3, 4, 5, 6 | 1 | Six independent photos |
+| `carousel` | `studio:113` | 2, 4, 6, 5, 3 | 6 | Five independent photos |
+| `focus-swap` | `studio:453` | 1, 2 | 1 | Two subjects plus a separate transparent foreground in slot 3 |
+| `orbit` | `studio:454` | 1, 2, 3, 4, 5, 6 | 1 | Five files, six instances. Use `study.photos(files, ids=instance_ids)` with six distinct IDs |
+
+```python
+study = s.study("studio:453")
+items = [
+    {"id": "coast", "file": "coast.jpg", "focal": (.3, .45), "label": "Coast"},
+    {"id": "ridge", "image": "ridge.jpg", "keep": (.4, .3, .12, .16), "label": "Ridge"},
+]
+state = study.cycle(items, step=1, active_slot=1)
+study.photos("foreground.png", slots=[3], group="foreground")
+caption = state.active["label"]  # Ridge
+```
+
+`study.cycle(items, *, step=0, active_slot=None, slots=None, techniques=(), scale=1, morph_staging=False, **options)` paints only the current slide. Supply a unique stable group `id` and one `file` or `image` path per selected window. Optional `focal` or `keep` travels with the item. Custom metadata stays available for authored copy. Use one crop control per picture.
+
+An integer `step` shifts items left in reading order with wraparound. Negative values shift right. `slots` selects an ordered subset of at least two distinct main picture numbers. `active_slot` names a selected original picture number and defaults to the study focus or the first selected slot. The return value exposes the active item and aligned `targets` (group/frame pairs), `ids` and `files` in slot order. Painting follows the original stacking order. Single windows, panoramas and shared-source studies cannot cycle.
+
+See `svg_slide.py describe photo` and `svg_slide.py describe study` for the binding API. After authoring both endpoints, use [explicit Morph pairs](#explicit-morph-pairs) for selected continuations.
 
 ### Picture treatments from a composition study
 
@@ -429,6 +465,7 @@ with deterministic `seed`, `roughness`, and optional `hachure` / `cross_hatch` f
 ```bash
 python3 scripts/animation_config.py scaffold <project_path> --auto-plan
 python3 scripts/animation_config.py list-groups <project_path>
+python3 scripts/animation_config.py morph-pairs <project_path> --input <file|-> [--apply] [--duration SECONDS] [--json]
 python3 scripts/animation_config.py validate <project_path>
 ```
 
@@ -444,6 +481,30 @@ Overwriting requires `--force`.
 
 `list-groups` flags zero, one or more than twelve eligible groups with
 `no-groups`, `single-group` or `fragmented(N)`. These are review hints only.
+
+### Explicit Morph pairs
+
+Pass a non-empty JSON array in a UTF-8 file or on stdin (`-`). The command expands only the requested identities. For example, given slides `01_a`, `02_b`, `03_c` in `svg_output/`, this preview adds three continuations across the run and a fourth just on the last edge.
+
+```bash
+python3 scripts/animation_config.py morph-pairs "$PROJECT" --input - --json <<'JSON'
+[
+  {"range": [1, "03_c"], "ids": [
+    "wheel",
+    {"id": "pointer", "key": "index"},
+    {"key": "hero", "endpoints": {"01_a": "hero-1", "02_b": "hero-2", "03_c": "hero-3"}}
+  ]},
+  {"range": [2, 3], "ids": [{"from": "curtain-in", "to": "curtain-out"}]}
+]
+JSON
+```
+
+- `range` is inclusive and increasing. Use one-based positions in numeric SVG export order or exact stems without `.svg`. Every adjacent pair in the range gets a destination entry.
+- Each `ids` entry is a stable group ID, an `id` object, a two-slide `from`/`to` object, or an `endpoints` map covering every slide in the range exactly once. Map keys match stems first, then decimal page positions. An optional `key` on any object overrides the first endpoint ID as the shared name. Omit the `!!` prefix.
+- The default preview lists destination keys. `--json` prints a `slides` object containing just the affected destinations' merged `transition` and `morph` blocks. Neither form writes files unless `--apply` is present.
+- `--apply` atomically merges into `<project_path>/animations.json` after validation. It sets `transition.effect` to `morph`, replaces effect options with `{"morph_by":"object"}` and merges `morph.pairs` from the immediately preceding stem. A positive finite `--duration` in seconds overrides each destination's duration. Otherwise explicit or inherited timing stays intact. Defaults, sounds, auto-advance, triggers, group effects and unrelated slides survive.
+- Overlapping rules must add distinct keys per edge. Reapplying an identical existing pair is safe. Conflicting assignments, duplicate JSON keys, non-object Morph, missing or ambiguous groups, hidden or structural groups, native chart/table markers and placeholders fail before writing. Explicitly pair every staged endpoint on each affected Morph.
+- A destination entrance (including inherited entrance modes) or a source exit or hide competes with the requested transition. Resolve that row first, using `{"effect":"none"}` on a group to suppress inherited builds. Compatible in-slide effects may coexist. Final export verifies PowerPoint shape kinds and forced names.
 
 ## `svg_authoring_view.py`
 
@@ -1531,14 +1592,68 @@ Behavior:
   builder publishes the PPTX and are reported as `enforced-at-build`, not as repeated
   postflight checks.
 - `font_portability` warns when a complete font stack has no concrete family or when
-  the converter resolves its Latin / East Asian role to a typeface that normally
-  requires a custom installation. A recommended stack such as
+  the converter resolves its Latin / East Asian role to a platform-only or unknown
+  typeface that normally requires a custom installation. A recommended stack such as
   `"Microsoft YaHei", Arial, sans-serif` does not warn merely because it ends with a
   generic fallback. Face resolution writes one face per script: the first named
   Latin face fills `latin`, the first named CJK face fills `ea` (and `latin` when
   no Latin face is named), and a generic family fills `latin` only when it
-  precedes every named face. Fonts are never embedded; a missing face substitutes
-  on the viewer's machine.
+  precedes every named face. Curated OFL-1.1 TrueType faces (`scripts/font_catalog.json`)
+  and Office 365 cloud faces export verbatim without silent fallback downgrades.
+- Curated fonts and PowerPoint EOT embedding
+  - **Recommended setup.** Run both commands from the repository root.
+
+    ```bash
+    pip install -r requirements.txt
+    python3 skills/ppt-master/scripts/font_assets.py install
+    ```
+
+    This installs 18 curated OFL-1.1 open-source families (23 TTFs, including
+    3 true italics) for the current user without admin rights. The full fonts
+    allow a 1:1 font match across raw SVGs, Live Preview, PowerPoint, WPS and
+    Keynote, including new characters typed beyond the embedded subset.
+    PPTX export still embeds lightweight EOT v2.1 subsets by default if you
+    skip local installation.
+  - **Selection and offline use.** `font_assets.py install` and `sync --install`
+    download missing sources before installation. Plain `sync` only populates
+    the cache. All three commands and `uninstall` accept `--font NAME [NAME ...]`.
+    Omit it for the full catalog, use `--font inter "Swei Gothic CJK SC"` for
+    both families including separate italic and bold sources, or select a
+    specific variant such as `--font inter-italic`. For offline use, pass
+    `--no-download` to `install` or `sync`, pass `--no-font-download` to
+    `svg_to_pptx.py`, or set `PPT_MASTER_FONT_OFFLINE=1`.
+  - **User destinations.** macOS uses `~/Library/Fonts/ppt-master/`. Linux uses
+    `$XDG_DATA_HOME/fonts/ppt-master/` (default `~/.local/share/fonts/ppt-master/`)
+    and refreshes Fontconfig when available. Windows uses
+    `%LOCALAPPDATA%\Microsoft\Windows\Fonts` and registers each file under HKCU.
+    Use `--dest-dir DIR` for a custom directory. Reopen running apps if needed.
+  - **Removal.** Run `python3 skills/ppt-master/scripts/font_assets.py uninstall`
+    with the same cache and destination overrides. It removes only copies tracked
+    in the cache's `.installed-manifest.json` that still match the catalog SHA-256.
+    Pre-existing files, modified fonts and cached sources are preserved. Keep the
+    manifest until removal. Install and uninstall print one tab-separated row
+    per source with its ID, status (`installed`, `up-to-date`, `unavailable`,
+    `removed` or `skipped`) and destination path.
+  - **External cache.** `font_assets.py list` and `verify` inspect
+    `~/.cache/ppt-master/fonts/` without downloading. Override it with
+    `PPT_MASTER_FONT_CACHE_DIR` or `--cache-dir DIR` outside Git. Downloads
+    verify size and SHA-256 for both the release ZIP (when present) and the TTF.
+    Only the named member is read. Atomic installation requires TrueType
+    `glyf` outlines and `OS/2.fsType` of 0 (installable) or 8 (editable).
+  - Embedding CLI: `svg_to_pptx.py --font-embed {subset,editable,full,none}`
+    (default `subset`) embeds only curated OFL-1.1 faces actually rendered by the
+    deck as uncompressed W3C EOT v2.1 `ppt/fonts/fontN.fntdata` parts (subsetting
+    before instantiating variable fonts, preserving roundtrip source font parts,
+    and placing `<p:embeddedFontLst>` between `<p:notesSz>` and `<p:defaultTextStyle>`).
+    Pure Office-safe/system decks incur zero embedding overhead; missing `fontTools`
+    or offline cache misses degrade with a non-blocking warning. `--draft` and
+    `--publish-draft` bind both `--font-embed` and the embedded-font fingerprint,
+    and `pptx_delivery_check.py` validates EOT headers, relationships, and XML order.
+  - Preview mounting: `pptx_preview.py` and `visual_review.py` mount the external
+    cache via a temporary `FONTCONFIG_FILE` overlay (mapping standalone `Medium`
+    families back to variable faces); `svg_editor/server.py` serves verified cached
+    OFL files read-only at `/fonts/<filename>` for browser preview without modifying
+    saved SVGs.
 - Multiline text export modes:
   - Default: one editable frame retains authored breaks and disables PowerPoint wrapping. An ordinary generated frame uses PowerPoint's native resize-shape-to-fit-text behavior, so deleting a retained break expands the frame instead of leaving text outside it; imported exact frames and structured multiline placeholder carriers retain fixed-size behavior.
   - `--reflow-text`: eligible same-size lines become flowing prose that PowerPoint may rewrap; a font-size change, list marker, or accepted larger gap remains a paragraph boundary. Legacy `--merge-paragraphs` aliases this mode.
@@ -1851,9 +1966,10 @@ Garamond for bundled per-glyph advance measurements from
 `svg_to_pptx/drawingml/font_advances.json` in regular, bold, italic, and
 bold-italic styles; Tahoma and Segoe UI carry regular and bold only (Segoe UI is
 measured from Selawik, Microsoft's OFL metric-compatible replacement).
-Arial Black uses one measured upright face for regular and bold. Expect a
-missing style or another family to keep the class-average estimate, with the
-existing fixed advances for monospaced faces.
+Arial Black uses one measured upright face for regular and bold. Curated
+families use measured `hmtx` advances for available weights and dedicated
+italic faces. Synthesized italics reuse the corresponding upright advances.
+Missing measurements fall back to class estimates or fixed monospace widths.
 
 - `measure` prints one `width<TAB>text` line per input, or a JSON array with
   `--json`.
